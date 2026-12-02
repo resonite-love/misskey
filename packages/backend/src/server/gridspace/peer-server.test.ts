@@ -8,7 +8,7 @@ import Fastify from 'fastify';
 import fastifyRawBody from 'fastify-raw-body';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createGridspaceHeaders, GRIDSPACE_HANDSHAKE_PATH, GRIDSPACE_NONCE_TTL_MS, resolveGridspaceConfig } from '@/core/gridspace/peer-protocol.js';
-import { channelRepliesCapability, originPlacementCapability, placementSchemas } from '@/core/gridspace/placement-protocol.js';
+import { channelRepliesCapability, linkedChannelPreferencesCapability, originPlacementCapability, placementSchemas } from '@/core/gridspace/placement-protocol.js';
 import { registerGridspacePeer } from './peer-server.js';
 import type { FastifyInstance } from 'fastify';
 import type { ClaimGridspaceNonce } from './peer-server.js';
@@ -58,6 +58,7 @@ describe('GridSpace channel actions', () => {
 
 	test('origin placement reads advertise a separate capability and authenticate bounded batches when posting is disabled', async () => {
 		const read = vi.fn(async () => ({ roots: [] }));
+		const candidates = vi.fn(async (_input: unknown) => ({ channels: [] }));
 		const app = Fastify();
 		servers.push(app);
 		await app.register(fastifyRawBody, { global: false, encoding: null, runFirst: true });
@@ -66,13 +67,26 @@ describe('GridSpace channel actions', () => {
 			handlers[26] = { enabled: false, routes: [
 				{ name: 'origin-lookup', schema: placementSchemas['origin-lookup'], handle: read },
 				{ name: 'timeline', schema: { type: 'object' }, handle: async () => ({ references: [] }) },
+				{ name: 'channels', schema: placementSchemas.channels, handle: candidates },
 			] };
 			registerGridspacePeer(child, r, async () => true, ...handlers);
 		}, { prefix: '/gridspace/v1' });
 		const handshake = (await app.inject(request())).json();
 		expect(handshake.features).toContain(originPlacementCapability);
 		expect(handshake.features).toContain(channelRepliesCapability);
+		expect(handshake.features).toContain(linkedChannelPreferencesCapability);
 		expect(handshake.placementEnabled).toBe(false);
+		const candidateInput = { actorId: 'viewer', list: 'favorite', linkedAccount: {
+			accessToken: 'test-token', localUserId: 'viewer', generation: 1,
+			linkId: 'bde1bc3e-1262-4d1b-b2b6-058b04d75fbe', pairId: 'ee217d06-0ef6-4b14-9ce6-6a162a992ccd',
+		} };
+		const candidateUrl = '/gridspace/v1/placements/channels';
+		const candidatePayload = Buffer.from(JSON.stringify(candidateInput));
+		expect((await app.inject({ method: 'POST', url: candidateUrl, payload: candidatePayload, headers: createGridspaceHeaders(g, 'POST', candidateUrl, candidatePayload) })).statusCode).toBe(200);
+		expect(candidates).toHaveBeenCalledWith({ ...candidateInput, limit: 12, queryType: 'nameAndDescription' });
+		const incompletePayload = Buffer.from(JSON.stringify({ ...candidateInput, linkedAccount: { localUserId: 'viewer' } }));
+		expect((await app.inject({ method: 'POST', url: candidateUrl, payload: incompletePayload, headers: createGridspaceHeaders(g, 'POST', candidateUrl, incompletePayload) })).statusCode).toBe(400);
+		expect(candidates).toHaveBeenCalledTimes(1);
 		const url = '/gridspace/v1/placements/origin-lookup';
 		const send = (ids: string[], signed = true) => {
 			const payload = Buffer.from(JSON.stringify({ noteIds: ids }));
