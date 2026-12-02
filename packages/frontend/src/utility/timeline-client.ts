@@ -322,10 +322,23 @@ export class TimelineClient {
 		let response = await this.fetch('gridspace/timeline', { ...this.query, mode, ...retained, ...(preserve && anchor ? { anchor } : {}), limit: 30 });
 		let reboundStartedAt = response.startedAt;
 		const windowRows = response.result.items.map(item => ({ item, startedAt: response.startedAt }));
+		let discardProtectedRetained = false;
 		if (historyEnd) {
 			const initial = response.result;
 			const requireComplete = () => {
-				if (response.result.sources.some(source => source.status === 'unauthorized')) throw Object.assign(new Error('Timeline authorization revoked'), { info: { reason: 'AUTHORIZATION_REVOKED' } });
+				if (response.result.sources.some(source => source.status === 'unauthorized')) {
+					// An optional peer may never have been linked. Its absence must not
+					// reject a complete, authorized local window. Still discard old
+					// protected bodies immediately, including while restoring later pages.
+					this.expire(true);
+					const currentPage = new Set(response.result.items);
+					for (let index = windowRows.length - 1; index >= 0; index--) {
+						const item = windowRows[index].item;
+						if (!currentPage.has(item) && (item.representation === 'delegated' || item.validForMs !== null)) windowRows.splice(index, 1);
+					}
+					discardProtectedRetained ||= response.result !== initial;
+					if (!response.result.complete) throw Object.assign(new Error('Timeline authorization revoked'), { info: { reason: 'AUTHORIZATION_REVOKED' } });
+				}
 				if (!response.result.complete) throw new Error('Incomplete history restoration');
 			};
 			requireComplete();
@@ -380,7 +393,7 @@ export class TimelineClient {
 			seen.add(row.item.key);
 			return [this.retain(row.item, row.startedAt)];
 		});
-		const rebound = (result.retainedItems ?? []).map(item => this.retain(item, reboundStartedAt));
+		const rebound = (result.retainedItems ?? []).filter(item => !discardProtectedRetained || (item.representation === 'normal' && item.validForMs === null)).map(item => this.retain(item, reboundStartedAt));
 		const reboundKeys = new Set(rebound.map(item => item.key));
 		const firstKnown = items.findIndex(item => previous.has(item.key));
 		if (preserve && !(this.options.isTop?.() ?? true) && firstKnown > 0) {

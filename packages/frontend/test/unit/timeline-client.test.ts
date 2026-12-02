@@ -480,6 +480,59 @@ describe('server timeline client', () => {
 		expect(JSON.stringify(value.rows.value[0])).not.toContain('body:history-0');
 		expect(value.rows.value[30]).toMatchObject({ note: { text: 'body:history-30' } });
 	});
+	it.each(['home', 'social', 'relay-social'])('restores an unlinked %s timeline from a complete local window', async kind => {
+		const unavailablePeer = [{ source: 'local', status: 'ok', retryable: false }, { source: 'peer', status: 'unauthorized', retryable: false }] satisfies TimelineResponse['sources'];
+		const request = vi.fn().mockResolvedValueOnce(page([item('old', false)], { sources: unavailablePeer }))
+			.mockResolvedValueOnce(page([item('old', false)], { resetRequired: true }))
+			.mockResolvedValueOnce(page([item('new', false), item('old', false)], { sources: unavailablePeer }));
+		const value = new TimelineClient({ kind }, { request, isTop: () => true, backgroundStreaming: true });
+		clients.push(value); await value.reload(); await value.refresh();
+		expect(value.rows.value.map(row => row.key)).toEqual([item('new').key, item('old').key]);
+		expect(value.error.value).toBe(false); expect(value.failed.value).toBe(false);
+	});
+	it('restores unlinked local history after an invalid paging cursor across multiple pages', async () => {
+		const history = Array.from({ length: 60 }, (_, index) => ({ ...item(`local-${index}`, false), sortKey: { sortAt: String(1000 - index), uri: `https://example.test/notes/local-${index}` } }));
+		const unauthorized = [{ source: 'peer', status: 'unauthorized', retryable: false }] satisfies TimelineResponse['sources'];
+		const request = vi.fn().mockResolvedValueOnce(page(history, { nextCursor: 'old-cursor', sources: unauthorized }))
+			.mockRejectedValueOnce({ info: { reason: 'INVALID_CURSOR' } })
+			.mockResolvedValueOnce(page(history.slice(0, 30), { session: 'replacement', nextCursor: 'restore-tail', sources: unauthorized }))
+			.mockResolvedValueOnce(page(history.slice(30), { session: 'replacement', nextCursor: 'more', sources: unauthorized }));
+		const value = client(request, () => false); await value.reload(); await value.load();
+		expect(value.rows.value.map(row => row.key)).toEqual(history.map(row => row.key));
+		expect(request.mock.calls[3][1]).toMatchObject({ cursor: 'restore-tail' });
+		expect(value.hasMore.value).toBe(true);
+		expect(value.error.value).toBe(false); expect(value.failed.value).toBe(false);
+	});
+	it('discards revoked protected rows immediately while restoring a complete local window', async () => {
+		const normal = item('local', false); const protectedRow = item('protected');
+		let finish!: (value: TimelineResponse) => void;
+		const request = vi.fn().mockResolvedValueOnce(page([protectedRow, normal]))
+			.mockResolvedValueOnce(page([protectedRow, normal], { resetRequired: true }))
+			.mockResolvedValueOnce(page([item('new-local', false)], { session: 'replacement', nextCursor: 'tail', sources: [{ source: 'peer', status: 'unauthorized', retryable: false }] }))
+			.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+		const value = client(request, () => false); await value.reload();
+		const restoring = value.refresh(); await settle();
+		expect(JSON.stringify(value.rows.value)).not.toContain('body:protected');
+		expect(JSON.stringify(value.rows.value)).toContain('body:local');
+		finish(page([normal], { session: 'replacement' })); await restoring;
+		expect(value.rows.value.map(row => row.key)).toEqual([normal.key]);
+		expect(value.queuedCount.value).toBe(1);
+		expect(value.error.value).toBe(false); expect(value.failed.value).toBe(false);
+	});
+	it('does not restore earlier protected pages after a later complete page reports revocation', async () => {
+		const head = { ...item('local-head', false), sortKey: { sortAt: '100', uri: item('local-head').key } };
+		const tail = { ...item('local-tail', false), sortKey: { sortAt: '10', uri: item('local-tail').key } };
+		const protectedRow = { ...item('earlier-private'), sortKey: { sortAt: '90', uri: item('earlier-private').key } };
+		const request = vi.fn().mockResolvedValueOnce(page([head, tail]))
+			.mockResolvedValueOnce(page([head, tail], { resetRequired: true }))
+			.mockResolvedValueOnce(page([head, protectedRow], { session: 'replacement', nextCursor: 'tail', retainedItems: [item('queued-private')] }))
+			.mockResolvedValueOnce(page([tail], { session: 'replacement', sources: [{ source: 'peer', status: 'unauthorized', retryable: false }] }));
+		const value = client(request, () => false); await value.reload(); await value.refresh();
+		expect(value.rows.value.map(row => row.key)).toEqual([head.key, tail.key]);
+		expect(value.queuedCount.value).toBe(0);
+		expect(JSON.stringify(value.rows.value)).not.toContain('body:earlier-private');
+		expect(value.error.value).toBe(false);
+	});
 	it('removes protected content immediately when a restoration reports revoked authorization', async () => {
 		const history = [item('first'), item('second')];
 		const request = vi.fn().mockResolvedValueOnce(page(history))
