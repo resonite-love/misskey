@@ -6,10 +6,12 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { channelActionSchema, channelOptionsSchema, channelResultSchema, type ChannelUpdate } from './channel-protocol.js';
 import type { GridspacePeerConfig } from './peer-protocol.js';
+import type { GridspacePeerLinkRequest } from './GridspaceLinkService.js';
 
 export const placementCapability = 'channel-placement-v1';
 export const channelRepliesCapability = 'channel-placement-replies-v1';
 export const linkedChannelFollowsCapability = 'channel-placement-linked-follows-v1';
+export const linkedChannelPreferencesCapability = 'channel-placement-linked-preferences-v1';
 export const originPlacementCapability = 'channel-placement-origin-lookup-v1';
 export const placementPath = '/gridspace/v1/placements/';
 export type PlacementPurpose = 'read' | 'reply' | 'upload' | 'action';
@@ -75,6 +77,10 @@ const preview = { type: 'object', additionalProperties: false, properties: {
 const hash = { type: 'string', pattern: '^[a-f0-9]{64}$' } as const;
 const common = { channelId: id, canonicalUri: uri, sourceRevision: revision } as const;
 const prepare = { actorId: id, channelId: id, preview, hash, includeDefault: { type: 'boolean' } } as const;
+const linkedAccount = { type: 'object', additionalProperties: false, required: ['accessToken', 'linkId', 'localUserId', 'generation'], properties: {
+	accessToken: { type: 'string', minLength: 1, maxLength: 512 }, linkId: { type: 'string', format: 'uuid' }, pairId: { type: 'string', format: 'uuid' },
+	localUserId: id, generation: { type: 'integer', minimum: 1, maximum: 2147483647 },
+} } as const;
 const status = { ...common, placementId: { type: ['string', 'null'], format: 'uuid' }, targetRevision: revision,
 	state: { type: 'string', enum: ['active', 'removed', 'origin-deleted'] } } as const;
 const proof = { actorUri: uri, canonicalUri: uri, channelId: id, purpose: { type: 'string', enum: ['read', 'reply', 'upload', 'action'] } } as const;
@@ -84,7 +90,7 @@ function body(properties: object, required = Object.keys(properties)) {
 }
 
 export const placementSchemas = {
-	channels: body({ actorId: id, ...placementChannelOptions }, ['actorId']),
+	channels: body({ actorId: id, ...placementChannelOptions, linkedAccount }, ['actorId']),
 	lookup: body({ viewerActorUri: uri, keys: { type: 'array', maxItems: 100, minItems: 1, items: body({
 		...common, placementId: { type: 'string', format: 'uuid' }, targetRevision: revision,
 	}) } }, ['keys']),
@@ -97,7 +103,7 @@ export const placementSchemas = {
 	proof: body(proof),
 } as const;
 export type PlacementInputs = {
-	channels: PlacementChannels & { actorId: string };
+	channels: PlacementChannels & { actorId: string; linkedAccount?: Pick<GridspacePeerLinkRequest, 'accessToken' | 'linkId' | 'localUserId' | 'generation' | 'pairId'> };
 	lookup: { viewerActorUri?: string; keys: PlacementLookupKey[] };
 	'origin-lookup': { viewerActorUri?: string; noteIds: string[] };
 	'channel-update': ChannelUpdate & { actorId: string };

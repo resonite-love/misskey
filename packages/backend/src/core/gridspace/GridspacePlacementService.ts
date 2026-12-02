@@ -34,11 +34,12 @@ import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
 import { extractUrlsForKeyWordCheck } from '@/misc/extract-urls-for-keyword-check.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import { GridspaceLinkError, GridspaceLinkService } from './GridspaceLinkService.js';
+import type { GridspaceChannelAuthService } from './GridspaceChannelAuthService.js';
 import { canonicalGridspaceNoteUri, gridspaceNoteId } from './note-protocol.js';
 import { requestGridspacePeer } from './peer-client.js';
 import { resolveGridspaceConfig, GRIDSPACE_HANDSHAKE_PATH, GRIDSPACE_PROTOCOL_VERSION, type GridspacePeerConfig } from './peer-protocol.js';
 import {
-	channelRepliesCapability, linkedChannelFollowsCapability, originPlacementCapability, placementCapability, placementPath, previewHash, signPlacementProof, verifyPlacementProof,
+	channelRepliesCapability, linkedChannelFollowsCapability, linkedChannelPreferencesCapability, originPlacementCapability, placementCapability, placementPath, previewHash, signPlacementProof, verifyPlacementProof,
 	type OriginPlacementRoot, type PlacementChannels, type PlacementInputs, type PlacementLookupRow, type PlacementPreview, type PlacementProof, type PlacementPurpose, type PlacementStatus, type PreparedRemotePlacement,
 } from './placement-protocol.js';
 import { recordPlacementChange, refreshPlacementChannel } from './timeline/placement-change.js';
@@ -72,7 +73,7 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 	private readonly peer: GridspacePeerConfig | null;
 	private timer?: ReturnType<typeof setInterval>;
 	private working = false;
-	private capability?: { expiresAt: number; value: Promise<{ supported: boolean; enabled: boolean; linkedFollows: boolean; channelReplies: boolean; originLookup: boolean | null }> };
+	private capability?: { expiresAt: number; value: Promise<{ supported: boolean; enabled: boolean; linkedFollows: boolean; linkedPreferences: boolean; channelReplies: boolean; originLookup: boolean | null }> };
 
 	constructor(
 		@Inject(DI.db) private db: DataSource,
@@ -111,14 +112,14 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 	}
 
 	private async capabilities() {
-		if (!this.peer) return { supported: false, enabled: false, linkedFollows: false, channelReplies: false, originLookup: false };
+		if (!this.peer) return { supported: false, enabled: false, linkedFollows: false, linkedPreferences: false, channelReplies: false, originLookup: false };
 		if (!this.capability || this.capability.expiresAt <= Date.now()) {
 			const value = requestGridspacePeer(this.peer, GRIDSPACE_HANDSHAKE_PATH, { protocolVersion: GRIDSPACE_PROTOCOL_VERSION }, 16384, Date.now() + 3000)
 				.then(r => {
-					if (!r || typeof r !== 'object' || !('features' in r) || !Array.isArray(r.features)) return { supported: false, enabled: false, linkedFollows: false, channelReplies: false, originLookup: false };
+					if (!r || typeof r !== 'object' || !('features' in r) || !Array.isArray(r.features)) return { supported: false, enabled: false, linkedFollows: false, linkedPreferences: false, channelReplies: false, originLookup: false };
 					const supported = r.features.includes(placementCapability);
-					return { supported, channelReplies: supported && r.features.includes(channelRepliesCapability), linkedFollows: supported && r.features.includes(linkedChannelFollowsCapability), enabled: supported && 'placementEnabled' in r && r.placementEnabled === true, originLookup: supported && r.features.includes(originPlacementCapability) };
-				}).catch(() => ({ supported: false, enabled: false, linkedFollows: false, channelReplies: false, originLookup: null }));
+					return { supported, channelReplies: supported && r.features.includes(channelRepliesCapability), linkedFollows: supported && r.features.includes(linkedChannelFollowsCapability), linkedPreferences: supported && r.features.includes(linkedChannelPreferencesCapability), enabled: supported && 'placementEnabled' in r && r.placementEnabled === true, originLookup: supported && r.features.includes(originPlacementCapability) };
+				}).catch(() => ({ supported: false, enabled: false, linkedFollows: false, linkedPreferences: false, channelReplies: false, originLookup: null }));
 			this.capability = { expiresAt: Date.now() + 15000, value };
 		}
 		return this.capability.value;
@@ -419,16 +420,28 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 		return result;
 	}
 
+	private async candidateLinkedUser(input: PlacementInputs['channels']): Promise<string | undefined> {
+		const grant = input.linkedAccount;
+		if (!grant) return;
+		if (input.channelId || !['favorite', 'favorites', 'following'].includes(input.list ?? '') || grant.localUserId !== input.actorId) throw revoked();
+		(await this.channelAuth()).assertSource();
+		const link = await this.modules.get(GridspaceLinkService, { strict: false }).authorizePrivate(grant);
+		if (link.initiator || link.peerUserId !== input.actorId) throw revoked();
+		return link.localUserId;
+	}
+
 	private async listCandidates(input: PlacementInputs['channels']) {
 		if (!input.channelId && !this.enabled) throw unavailable();
 		const actor = await this.resolveActor(input.actorId);
+		const linkedUser = await this.candidateLinkedUser(input);
+		const viewers = linkedUser ? [actor.id, linkedUser] : [actor.id];
 		const query = this.db.getRepository(MiChannel).createQueryBuilder('channel')
 			.where(input.channelId ? 'channel.id = :channelId' : 'channel."isArchived" = false', { channelId: input.channelId })
-			.andWhere(`NOT EXISTS (SELECT 1 FROM channel_muting m WHERE m."userId" = :viewer AND m."channelId" = channel.id AND (m."expiresAt" IS NULL OR m."expiresAt" > CURRENT_TIMESTAMP))`, { viewer: actor.id })
-			.andWhere(`NOT EXISTS (SELECT 1 FROM blocking b WHERE (b."blockerId" = :viewer AND b."blockeeId" = channel."userId") OR (b."blockeeId" = :viewer AND b."blockerId" = channel."userId"))`);
-		if (input.list === 'favorite' || input.list === 'favorites') query.andWhere('EXISTS (SELECT 1 FROM channel_favorite f WHERE f."userId" = :viewer AND f."channelId" = channel.id)');
+			.andWhere(`NOT EXISTS (SELECT 1 FROM channel_muting m WHERE m."userId" IN (:...viewers) AND m."channelId" = channel.id AND (m."expiresAt" IS NULL OR m."expiresAt" > CURRENT_TIMESTAMP))`, { viewers, viewer: actor.id })
+			.andWhere(`NOT EXISTS (SELECT 1 FROM blocking b WHERE (b."blockerId" IN (:...viewers) AND b."blockeeId" = channel."userId") OR (b."blockeeId" IN (:...viewers) AND b."blockerId" = channel."userId"))`);
+		if (input.list === 'favorite' || input.list === 'favorites') query.andWhere('EXISTS (SELECT 1 FROM channel_favorite f WHERE f."userId" IN (:...viewers) AND f."channelId" = channel.id)');
 		if (input.list === 'owned') query.andWhere('channel."userId" = :viewer');
-		if (input.list === 'following') query.andWhere('EXISTS (SELECT 1 FROM channel_following f WHERE f."followerId" = :viewer AND f."followeeId" = channel.id)');
+		if (input.list === 'following') query.andWhere('EXISTS (SELECT 1 FROM channel_following f WHERE f."followerId" IN (:...viewers) AND f."followeeId" = channel.id)');
 		if (input.list === 'featured') query.andWhere('channel."lastNotedAt" IS NOT NULL');
 		if (input.before) query.andWhere('channel.id < :before', { before: input.before });
 		if (input.query?.trim()) query.andWhere(input.queryType === 'nameOnly' ? 'channel.name ILIKE :search' : '(channel.name ILIKE :search OR channel.description ILIKE :search)', { search: '%' + sqlLikeEscape(input.query.trim()) + '%' });
@@ -440,14 +453,33 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 				isArchived: row.isArchived, isSensitive: row.isSensitive, allowRenoteToExternal: row.allowRenoteToExternal, isFollowing: packed.isFollowing === true, notesCount: row.notesCount,
 				isFavorited: packed.isFavorited === true, isOwned: row.userId === actor.id, usersCount: row.usersCount, createdAt: packed.createdAt, lastNotedAt: packed.lastNotedAt };
 		}));
+		if (await this.candidateLinkedUser(input) !== linkedUser) throw revoked();
 		return { origin: this.config.url, channels, enabled: true, next: rows.length > limit ? channels.at(-1)!.id : null };
 	}
 
 	public async channels(user: MiLocalUser, input: PlacementChannels) {
 		if (!(input.channelId ? await this.hasPeerCapability() : await this.peerEnabled())) return { origin: this.peer?.peerOrigin ?? '', enabled: false, channels: [], next: null };
-		const result = await this.call<'channels', Awaited<ReturnType<GridspacePlacementService['listCandidates']>>>('channels', { ...input, ...await this.currentActorCredential(user) });
+		const actor = await this.currentActorCredential(user);
+		let context: Awaited<ReturnType<GridspaceChannelAuthService['destination']>> | undefined;
+		if (!input.channelId && ['favorite', 'favorites', 'following'].includes(input.list ?? '') && (await this.capabilities()).linkedPreferences) {
+			const auth = await this.channelAuth();
+			if (auth.isClient) {
+				try { context = await auth.destination(user); } catch (error) {
+					if (!(error instanceof GridspaceLinkError) || error.code !== 'AUTHORIZATION_REVOKED') throw error;
+				}
+			}
+		}
+		const linkedAccount = context && 'accessToken' in context.credential ? context.credential : undefined;
+		const result = await this.call<'channels', Awaited<ReturnType<GridspacePlacementService['listCandidates']>>>('channels', { ...input, ...actor, ...(linkedAccount ? { linkedAccount } : {}) });
+		if (context) await context.check();
 		if (result.origin !== this.peer!.peerOrigin || !Array.isArray(result.channels) || result.channels.length > 20) throw unavailable();
 		return result;
+	}
+
+	private async channelAuth(): Promise<GridspaceChannelAuthService> {
+		// LinkService also uses PlacementService; resolve this dependency after module initialization.
+		const { GridspaceChannelAuthService } = await import('./GridspaceChannelAuthService.js');
+		return this.modules.get(GridspaceChannelAuthService, { strict: false });
 	}
 
 	public async updateChannel(viewer: MiLocalUser, input: ChannelUpdate) {
