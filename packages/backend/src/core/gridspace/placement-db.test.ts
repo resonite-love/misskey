@@ -45,6 +45,8 @@ beforeAll(async () => {
 	await db.query('CREATE TABLE blocking ("blockerId" varchar(32), "blockeeId" varchar(32))');
 	await db.query('CREATE TABLE muting ("muterId" varchar(32), "muteeId" varchar(32), "expiresAt" timestamptz)');
 	await db.query('CREATE TABLE channel_muting ("userId" varchar(32), "channelId" varchar(32), "expiresAt" timestamptz)');
+	await db.query('CREATE TABLE channel_favorite ("userId" varchar(32), "channelId" varchar(32))');
+	await db.query('CREATE TABLE channel_following ("followerId" varchar(32), "followeeId" varchar(32))');
 	await db.query('CREATE TABLE note_channel_placement (id uuid DEFAULT gen_random_uuid(), "canonicalUri" varchar(512), "channelId" varchar(32), "noteId" varchar(32), state text)');
 	await db.query('CREATE TABLE gridspace_timeline_outbox (kind text, "canonicalUri" text, "channelOrigin" text, "channelId" text, "noteId" text, "sourceRevision" bigint, "targetRevision" bigint, "eventId" uuid UNIQUE)');
 	await migration.up({ query: db.query.bind(db) });
@@ -118,6 +120,41 @@ test('current channel-owner blocks and viewer mutes hide placement metadata whil
 	await db.query("INSERT INTO channel_muting VALUES ('viewer','visible',NULL)");
 	expect(await reader['visiblePeerTargets'](query)).toEqual({ items: [] });
 	expect(await repo.countBy({ canonicalUri, state: 'active' })).toBe(2);
+});
+
+test('channel candidates merge authenticated linked preferences before pagination and retain current-actor state', async () => {
+	const actor = 'pickerRemote', linked = 'pickerLinked', owner = 'pickerOwner';
+	const grant = { accessToken: 'test-token', linkId: randomUUID(), localUserId: 'picker', generation: 1 };
+	const authorizePrivate = vi.fn(async () => ({ localUserId: linked, peerUserId: 'picker', initiator: false }));
+	const receiver = Object.assign(Object.create(GridspacePlacementService.prototype), {
+		db, config: { url: origin, multiNote: { enabled: true }, gridspace: { timelineEnabled: true } }, peer: { origin, peerOrigin },
+		resolveActor: async () => ({ id: actor }),
+		modules: { get: () => ({ assertSource: () => {}, authorizePrivate, pack: async () => ({ isFollowing: false, isFavorited: false }) }) },
+	}) as GridspacePlacementService;
+	for (const id of ['pickerZ', 'pickerY', 'pickerX', 'pickerW', 'pickerV', 'pickerU']) {
+		await db.query('INSERT INTO channel (id,name,"userId","isArchived") VALUES ($1,$2,$3,$4)', [id, 'picker fixture', owner, id === 'pickerW']);
+	}
+	for (const [userId, channelId] of [[actor, 'pickerZ'], [linked, 'pickerZ'], [linked, 'pickerY'], [actor, 'pickerX'], [linked, 'pickerW'], [linked, 'pickerV'], [linked, 'pickerU']]) {
+		await db.query('INSERT INTO channel_favorite VALUES ($1,$2)', [userId, channelId]);
+		await db.query('INSERT INTO channel_following VALUES ($1,$2)', [userId, channelId]);
+	}
+	await db.query('INSERT INTO channel_muting VALUES ($1,$2,NULL),($3,$4,NULL)', [actor, 'pickerV', linked, 'pickerU']);
+	const query = { actorId: 'picker', query: 'picker fixture', limit: 2 };
+	for (const list of ['favorite', 'favorites', 'following'] as const) {
+		const first = await receiver['listCandidates']({ ...query, list, linkedAccount: grant });
+		expect(first.channels.map(c => c.id)).toEqual(['pickerZ', 'pickerY']);
+		expect(first.channels.every(c => !c.isFollowing && !c.isFavorited)).toBe(true);
+		expect(first.next).toBe('pickerY');
+		const second = await receiver['listCandidates']({ ...query, list, linkedAccount: grant, before: first.next! });
+		expect(second.channels.map(c => c.id)).toEqual(['pickerX']);
+		expect(second.next).toBeNull();
+	}
+	expect((await receiver['listCandidates']({ ...query, list: 'favorite' })).channels.map(c => c.id)).toEqual(['pickerZ', 'pickerX']);
+	await db.query('INSERT INTO blocking VALUES ($1,$2)', [owner, linked]);
+	expect((await receiver['listCandidates']({ ...query, list: 'following', linkedAccount: grant })).channels).toEqual([]);
+	authorizePrivate.mockResolvedValueOnce({ localUserId: linked, peerUserId: 'picker', initiator: false });
+	authorizePrivate.mockRejectedValueOnce(Object.assign(new Error('revoked'), { code: 'AUTHORIZATION_REVOKED' }));
+	await expect(receiver['listCandidates']({ ...query, list: 'favorite', linkedAccount: grant })).rejects.toMatchObject({ code: 'AUTHORIZATION_REVOKED' });
 });
 
 test.each([['g', origin, peerOrigin], ['r', peerOrigin, origin]])('%s lists, places and packs sensitive public channels with the original CW', async (prefix, target, source) => {
