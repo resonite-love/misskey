@@ -289,8 +289,9 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 	private readableSharedNotes(noteIds: string[], viewer?: Pick<MiUser, 'id'> | null) {
 		return this.modules.get<GridspaceSearchService>('GridspaceSearchService', { strict: false })
 			.noteQuery(viewer ?? null, { query: '' }, false, viewer != null, undefined, false, true)
-			.andWhere('note.id IN (:...placementNoteIds) AND note.gridspaceShared AND note.visibility = :placementVisibility',
-				{ placementNoteIds: noteIds, placementVisibility: 'public' });
+			.andWhere(`note.id IN (:...placementNoteIds) AND note."gridspaceShared"
+				AND (note.visibility = 'public' OR (note.visibility = 'home' AND note."includeDefault"))`,
+			{ placementNoteIds: noteIds });
 	}
 
 	/** Read only origin-owned rows. Calling the note packer here would send another lookup to the peer. */
@@ -716,8 +717,8 @@ export class GridspacePlacementService implements OnModuleInit, OnApplicationShu
 	}
 
 	private async sourcePreview(row: MiGridspacePlacementTarget): Promise<PlacementPreview> {
-		const note = await this.db.getRepository(MiNote).findOneBy({ id: row.noteId, userId: row.authorId, multiNoteKind: 'root', visibility: 'public' });
-		if (!note) throw unavailable();
+		const note = await this.db.getRepository(MiNote).findOneBy({ id: row.noteId, userId: row.authorId, multiNoteKind: 'root', visibility: In(['public', 'home']) });
+		if (!note || (note.visibility === 'home' && !note.includeDefault)) throw unavailable();
 		const actor = await this.db.getRepository(MiUser).findOneBy({ id: row.authorId, host: IsNull() });
 		if (!actor) throw revoked();
 		await this.currentActorCredential(actor as MiLocalUser);

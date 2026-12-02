@@ -29,7 +29,7 @@ vi.mock('@/store.js', async () => {
 	const { ref } = await import('vue');
 	return { store: { set: vi.fn(), s: { reactionAcceptance: null, visibility: 'public', localOnly: false, noRelay: false }, r: { tips: ref({ postForm: true }) }, model: (key: string) => ref(key === 'postFormHashtags' ? '' : false) } };
 });
-vi.mock('@/i18n.js', () => ({ i18n: { ts: { quoteAttached: 'Quote attached', quoteQuestion: 'Quote?', invisibleNote: 'Unavailable', schedulePost: 'Schedule', _drafts: {}, _visibility: { public: 'Public', followers: 'Followers', delivery: 'Delivery', deliveryPublic: 'Federate', noRelay: 'Skip relays', disableFederation: 'Local only' }, _multiNote: { channelVisibility: 'Channel publication', singleQuoteDestination: 'Choose one channel for this quote', pendingCreate: 'Pending', confirmed: 'Confirmed', checkResult: 'Check' }, _channel: {}, _postForm: { _placeholders: {} } } } }));
+vi.mock('@/i18n.js', () => ({ i18n: { ts: { quoteAttached: 'Quote attached', quoteQuestion: 'Quote?', invisibleNote: 'Unavailable', schedulePost: 'Schedule', _drafts: {}, _visibility: { public: 'Public', home: 'Home', followers: 'Followers', delivery: 'Delivery', deliveryPublic: 'Federate', noRelay: 'Skip relays', disableFederation: 'Local only' }, _multiNote: { channelVisibility: 'Channel publication', singleQuoteDestination: 'Choose one channel for this quote', pendingCreate: 'Pending', confirmed: 'Confirmed', checkResult: 'Check' }, _channel: {}, _postForm: { _placeholders: {} } } } }));
 vi.mock('@/plugin.js', () => ({ getPluginHandlers: handlers }));
 vi.mock('@/accounts.js', () => ({ getAccounts: async () => [], getAccountMenu: vi.fn() }));
 vi.mock('@/utility/autocomplete.js', () => ({ Autocomplete: class { detach() {} } }));
@@ -60,6 +60,7 @@ vi.mock('@/components/MkNoteDestinations.vue', () => ({ default: {
 	template: `<div>
 		<button data-testid="channel-only" :disabled="disabled" @click="$emit('update:modelValue', { includeDefault: false, channels: [channel] })">Choose</button>
 		<button data-testid="mixed-destinations" :disabled="disabled" @click="$emit('update:modelValue', { includeDefault: true, channels: [...modelValue.channels, channel] })">Add regular and peer</button>
+		<button data-testid="mixed-current-destination" :disabled="disabled" @click="$emit('update:modelValue', { ...modelValue, includeDefault: true })">Add regular</button>
 		<button data-testid="empty-destinations" @click="$emit('update:modelValue', { includeDefault: false, channels: [] })">Clear</button>
 		<span data-testid="has-default">{{ modelValue.includeDefault }}</span>
 		<span v-if="modelValue.channels.length" data-testid="selected-channel">{{ modelValue.channels[0].name }}</span>
@@ -123,6 +124,21 @@ it('restores followers visibility and blocks mixed publication when a normal des
 	expect(prefer.s.defaultNoteVisibility).toBe('followers');
 	await fireEvent.click(form.getByTestId('channel-only'));
 	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false);
+});
+
+it.each([false, true])('submits mixed destinations with Home intact (peer=%s)', async peer => {
+	prefer.s.defaultNoteVisibility = 'home';
+	api.mockResolvedValue({ createdNote: { id: 'new' } });
+	const destination = { ...channel, origin: peer ? channel.origin : new URL(url).origin };
+	const form = openComposer(false, { initialText: 'Home and channel', initialChannelDestination: destination });
+	await fireEvent.click(form.getByTestId('mixed-current-destination'));
+	expect(form.getByRole('button', { name: 'Home' })).toBeTruthy();
+	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false);
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	expect(api.mock.calls.at(-1)![1]).toMatchObject({ visibility: 'home', includeDefault: true,
+		channelIds: peer ? [] : ['talk'], channelTargets: peer ? [{ origin: channel.origin, channelId: 'talk' }] : [] });
+	expect(prefer.s.defaultNoteVisibility).toBe('home');
 });
 
 it.each([true, false])('pastes a local note URL as a quote while retaining the selected channel (peer=%s)', async peer => {

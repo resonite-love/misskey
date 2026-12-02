@@ -22,7 +22,7 @@ describe('note destinations', () => {
 		});
 	});
 
-	it('requires a destination and an explicit public visibility for channel publication', () => {
+	it('requires a destination and a readable visibility for channel publication', () => {
 		expect(canUseDestinations({ includeDefault: false, channels: [] }, 'public')).toBe(false);
 		expect(canUseDestinations(initialDestinations(), 'specified')).toBe(true);
 		expect(canUseDestinations(initialDestinations(peer), 'followers')).toBe(false);
@@ -35,6 +35,16 @@ describe('note destinations', () => {
 		expect(canUseDestinations({ includeDefault: true, channels: [local, sensitive] }, 'public')).toBe(true);
 		expect(canUseDestinations(initialDestinations(sensitive), 'home')).toBe(false);
 		expect(canUseDestinations({ includeDefault: true, channels: [{ ...sensitive, allowRenoteToExternal: false }] }, 'public')).toBe(false);
+	});
+
+	it('allows Home mixed publication without widening restricted audiences or channel-only visibility', () => {
+		for (const channel of [local, peer, { ...peer, isSensitive: true }]) {
+			const mixed = { includeDefault: true, channels: [channel] };
+			expect(canUseDestinations(mixed, 'home')).toBe(true);
+			for (const visibility of ['followers', 'specified']) expect(canUseDestinations(mixed, visibility)).toBe(false);
+			expect(canUseDestinations({ ...mixed, includeDefault: false }, 'home')).toBe(false);
+		}
+		expect(canUseDestinations({ includeDefault: true, channels: [{ ...peer, allowRenoteToExternal: false }] }, 'home')).toBe(false);
 	});
 
 	it.each(['public', 'home', 'followers', 'specified'] as const)('uses channel visibility without overwriting the selected %s visibility', visibility => {

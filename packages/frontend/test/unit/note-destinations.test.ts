@@ -15,8 +15,8 @@ vi.mock('@/utility/autocomplete.js', () => ({ Autocomplete: class {} }));
 vi.mock('@/os.js', () => ({ popupMenu }));
 vi.mock('@/i18n.js', () => ({ i18n: {
 	ts: { inUse: 'In use', search: 'Search', favorites: 'Favorites', loadMore: 'More', noResults: 'None', retry: 'Retry', somethingHappened: 'Failed to load channels', _gridspace: { channelSensitive: 'Sensitive channel' }, _channel: { featured: 'Featured', following: 'Following' },
-		_multiNote: { localSiteName: 'れぞらぶ', peerSiteName: 'ぐりすぺ', destinations: 'Destinations', chooseChannels: 'Choose channels', defaultDestination: 'Regular', channelList: 'List', partnerServer: 'Peer', requiresPublic: 'Choose public visibility', noDestinations: 'Select a destination', channelOnly: 'Channels only' } },
-	tsx: { _multiNote: { removeSelection: ({ name }: { name: string }) => 'Remove ' + name } },
+		_multiNote: { localSiteName: 'れぞらぶ', peerSiteName: 'ぐりすぺ', destinations: 'Destinations', chooseChannels: 'Choose channels', defaultDestination: 'Regular', channelList: 'List', partnerServer: 'Peer', requiresPublic: 'Choose public visibility', requiresPublicOrHome: 'Choose public or Home visibility', noDestinations: 'Select a destination', channelOnly: 'Channels only' } },
+	tsx: { _multiNote: { removeSelection: ({ name }: { name: string }) => 'Remove ' + name, mixedFederated: () => 'Mixed destinations', mixedLocal: () => 'Mixed destinations' } },
 } }));
 
 const localOrigin = 'https://local.example';
@@ -25,13 +25,13 @@ const peerEndpoint = 'gridspace/multi-note/channels';
 const channel = (id: string, name = id) => ({ id, name, color: '#ccc', isArchived: false, isSensitive: false });
 const peerPage = (channels: ReturnType<typeof channel>[], next: string | null = null) => ({ enabled: true, origin: peerOrigin, channels, next });
 
-function picker(props: { peerEnabled?: boolean; token?: string; disabled?: boolean } = {}) {
+function picker(props: { peerEnabled?: boolean; token?: string; disabled?: boolean; visibility?: string } = {}) {
 	return render(defineComponent({
 		components: { MkNoteDestinations },
-		props: { peerEnabled: Boolean, token: String, disabled: Boolean },
+		props: { peerEnabled: Boolean, token: String, disabled: Boolean, visibility: String },
 		setup: () => ({ model: ref(initialDestinations()), localOrigin }),
-		template: '<MkNoteDestinations v-model="model" visibility="home" :localOrigin="localOrigin" :peerEnabled="peerEnabled" :token="token" :disabled="disabled"/>',
-	}), { props: { peerEnabled: true, ...props }, global: { stubs: { MkLoading: true }, directives: { adaptiveBorder: {} } } });
+		template: '<MkNoteDestinations v-model="model" :visibility="visibility" :localOrigin="localOrigin" :peerEnabled="peerEnabled" :token="token" :disabled="disabled"/>',
+	}), { props: { peerEnabled: true, visibility: 'home', ...props }, global: { stubs: { MkLoading: true }, directives: { adaptiveBorder: {} } } });
 }
 
 beforeEach(() => {
@@ -40,6 +40,14 @@ beforeEach(() => {
 	vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+it.each(['followers', 'specified'])('explains the mixed audience restriction for %s', async visibility => {
+	api.mockResolvedValue([channel('one', 'Talk')]);
+	const view = picker({ peerEnabled: false, visibility });
+	await fireEvent.click(view.getByRole('button', { name: 'Choose channels' }));
+	await fireEvent.click(await view.findByRole('checkbox', { name: 'Talk れぞらぶ' }));
+	expect(view.getByText('Choose public or Home visibility')).toBeTruthy();
+});
 
 it('opens both favorites together and independently selects same-ID channels without changing visibility', async () => {
 	const talk = channel('same', 'Talk');
@@ -55,7 +63,8 @@ it('opens both favorites together and independently selects same-ID channels wit
 	expect(peer.closest('label')?.querySelector('small')?.title).toBe(peerOrigin);
 	await fireEvent.click(local);
 	await fireEvent.click(peer);
-	expect(view.getByText('Choose public visibility')).toBeTruthy();
+	expect(view.queryByText('Choose public visibility')).toBeNull();
+	expect(view.getByText('Mixed destinations')).toBeTruthy();
 	expect((view.getByRole('checkbox', { name: 'Regular' }) as HTMLInputElement).checked).toBe(true);
 	await fireEvent.click(view.getByRole('checkbox', { name: 'Regular' }));
 	await fireEvent.click(view.getByRole('button', { name: 'Remove Talk · れぞらぶ' }));

@@ -62,6 +62,37 @@ describe('Multi-note creation', () => {
 		second = (await api('channels/create', { name: 'second' }, author)).body.id;
 	});
 
+	test('keeps Home distribution while publishing to a channel', async () => {
+		const reader = await signup({ username: 'homefollower' });
+		await successfulApiCall({ endpoint: 'following/create', user: reader, parameters: { userId: author.id } });
+		const channel = await successfulApiCall({ endpoint: 'channels/create', user: author, parameters: { name: 'Home placement' } });
+		const result = await successfulApiCall({ endpoint: 'notes/create', user: author, parameters: {
+			text: 'Home with channel', visibility: 'home', includeDefault: true, channelIds: [channel.id], clientRequestId: randomUUID(),
+		} });
+		const note = result.createdNote;
+		expect(note).toMatchObject({ visibility: 'home', includeDefault: true });
+		const ids = async (endpoint: 'notes/timeline' | 'notes/local-timeline' | 'notes/hybrid-timeline' | 'notes/global-timeline', user: typeof reader) =>
+			(await successfulApiCall({ endpoint, user, parameters: {} })).map(n => n.id);
+		await expect.poll(() => ids('notes/timeline', reader)).toContain(note.id);
+		for (const endpoint of ['notes/local-timeline', 'notes/hybrid-timeline', 'notes/global-timeline'] as const) {
+			expect(await ids(endpoint, other)).not.toContain(note.id);
+		}
+		for (let i = 0; i < 2; i++) {
+			const timeline = await successfulApiCall({ endpoint: 'channels/timeline', user: other, parameters: { channelId: channel.id } });
+			expect(timeline.find(n => n.id === note.id)).toMatchObject({ visibility: 'home' });
+		}
+	});
+
+	test.each(['followers', 'specified', 'home'] as const)('rejects restricted mixed audiences and dedicated Home before reserving the key (%s)', async visibility => {
+		const clientRequestId = randomUUID();
+		const response = await api('notes/create', { text: 'Do not widen', visibility,
+			visibleUserIds: visibility === 'specified' ? [other.id] : undefined,
+			includeDefault: visibility !== 'home', channelIds: [first], clientRequestId }, author);
+		expect(response.status).toBe(400);
+		expect(response.body).toMatchObject({ error: { code: 'INVALID_NOTE_PLACEMENT', info: { reason: 'public-visibility-required' } } });
+		expect((await api('notes/create-status', { clientRequestId }, author)).body.status).toBe('missing');
+	});
+
 	test('replays concurrent requests once, including a relative poll expiry', async () => {
 		const clientRequestId = randomUUID();
 		const request = { text: 'original', includeDefault: true, channelIds: [first, second], clientRequestId, poll: { choices: ['a', 'b'], expiredAfter: 600000 } };

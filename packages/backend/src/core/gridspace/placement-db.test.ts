@@ -217,7 +217,7 @@ test.each([['g', origin, peerOrigin], ['r', peerOrigin, origin]])('%s lists, pla
 	expect((await receiver.pack([prefix + 'mirror0'], { id: viewer })).size).toBe(0);
 });
 
-test.each([['a', origin, peerOrigin], ['b', peerOrigin, origin]])('%s reads origin-only placements for existing ordinary mirrors with posting disabled', async (prefix, home, away) => {
+test.each([['a', origin, peerOrigin, 'public'], ['b', peerOrigin, origin, 'public'], ['ah', origin, peerOrigin, 'home'], ['bh', peerOrigin, origin, 'home']])('%s reads public/Home placements for existing ordinary mirrors with posting disabled', async (prefix, home, away, visibility) => {
 	const root = prefix + 'originRoot';
 	const normal = prefix + 'normal';
 	const mirror = prefix + 'originMirror';
@@ -237,6 +237,7 @@ test.each([['a', origin, peerOrigin], ['b', peerOrigin, origin]])('%s reads orig
 	await db.query(`INSERT INTO note (id,"userId",uri,"userHost","multiNoteKind","includeDefault","gridspaceShared") VALUES
 		($1,$2,NULL,NULL,'root',true,true),($3,$2,NULL,NULL,NULL,NULL,true),($4,$5,$6,$7,NULL,true,true),($8,$5,$9,$7,NULL,true,true)`,
 	[root, author, normal, mirror, mirroredAuthor, rootUri, new URL(home).host, ordinaryMirror, home + '/notes/' + normal]);
+	await db.query('UPDATE note SET visibility = $1 WHERE id = ANY($2)', [visibility, [root, mirror]]);
 	await db.query("INSERT INTO channel (id,name,color,\"userId\") VALUES ($1,'First','#112233',$3),($2,'Second','#445566',NULL)", [one, two, owner]);
 	await db.query("INSERT INTO note_channel_placement (\"noteId\",\"channelId\",\"canonicalUri\",state) VALUES ($1,$2,$4,'active'),($1,$3,$4,'active')", [root, one, two, rootUri]);
 
@@ -261,6 +262,16 @@ test.each([['a', origin, peerOrigin], ['b', peerOrigin, origin]])('%s reads orig
 	expect(initial.has(ordinaryMirror)).toBe(false);
 	expect(call).toHaveBeenCalledTimes(1);
 	expect(call).toHaveBeenCalledWith('origin-lookup', { noteIds: expect.arrayContaining([root, normal]), viewerActorUri: away + '/users/' + viewer });
+	for (const restricted of ['followers', 'specified']) {
+		await db.query('UPDATE note SET visibility = $1 WHERE id = $2', [restricted, root]);
+		expect((await pack()).rootNoteIds?.has(mirror)).toBe(false);
+	}
+	await db.query('UPDATE note SET visibility = $1 WHERE id = $2', [visibility, root]);
+	if (visibility === 'home') {
+		await db.query('UPDATE note SET "includeDefault" = false WHERE id = $1', [root]);
+		expect((await pack()).rootNoteIds?.has(mirror)).toBe(false);
+		await db.query('UPDATE note SET "includeDefault" = true WHERE id = $1', [root]);
+	}
 
 	await db.query('INSERT INTO blocking VALUES ($1,$2)', [owner, peerViewer]);
 	expect((await pack()).get(mirror)?.map(c => c.channelId)).toEqual([two]);

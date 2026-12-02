@@ -4055,6 +4055,7 @@ _multiNote:
   mixedLocal: "通常投稿と{count}件のチャンネルに掲載します。通常投稿の連合はオフです。"
   mixedFederated: "通常投稿と{count}件のチャンネルに掲載します。通常投稿の連合はオンです。"
   requiresPublic: "チャンネルに掲載するには、公開範囲を「パブリック」に変更してください。"
+  requiresPublicOrHome: "チャンネルと同時に投稿するには、公開範囲を「パブリック」か「ホーム」に変更してください。"
   channelVisibility: "チャンネルに公開"
   channelOnly: "チャンネルだけに掲載します。投稿と添付ファイルは、既存の公開チャンネルと同じ条件でURLから開けます。"
   externalRenoteRestricted: "チャンネル外へのリノートを許可していない投稿先があります。「通常投稿」か、そのチャンネルの選択を外してください。"

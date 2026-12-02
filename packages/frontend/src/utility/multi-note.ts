@@ -85,7 +85,8 @@ export function placementParams(destinations: NoteDestinations, localOrigin: str
 
 export function canUseDestinations(destinations: NoteDestinations, visibility: string): boolean {
 	if (!destinations.channels.length) return destinations.includeDefault;
-	return visibility === 'public' && (!destinations.includeDefault || destinations.channels.every(channel => channel.allowRenoteToExternal !== false));
+	return (visibility === 'public' || (destinations.includeDefault && visibility === 'home')) &&
+		(!destinations.includeDefault || destinations.channels.every(channel => channel.allowRenoteToExternal !== false));
 }
 
 export function getDestinationVisibility(destinations: NoteDestinations, visibility: entities.Note['visibility']): entities.Note['visibility'] {

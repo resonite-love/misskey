@@ -48,7 +48,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</div>
 	</div>
 	<p v-if="!model.channels.length && !model.includeDefault" role="status">{{ i18n.ts._multiNote.noDestinations }}</p>
-	<p v-else-if="model.channels.length && visibility !== 'public'" role="status">{{ i18n.ts._multiNote.requiresPublic }}</p>
+	<p v-else-if="model.channels.length && visibility !== 'public' && (!model.includeDefault || visibility !== 'home')" role="status">{{ model.includeDefault ? i18n.ts._multiNote.requiresPublicOrHome : i18n.ts._multiNote.requiresPublic }}</p>
 	<p v-else-if="model.includeDefault && model.channels.some(item => item.allowRenoteToExternal === false)" role="status">{{ i18n.ts._multiNote.externalRenoteRestricted }}</p>
 	<p v-else-if="!model.includeDefault">{{ i18n.ts._multiNote.channelOnly }}</p>
 	<p v-else-if="model.channels.length">{{ localOnly ? i18n.tsx._multiNote.mixedLocal({ count: model.channels.length }) : i18n.tsx._multiNote.mixedFederated({ count: model.channels.length }) }}</p>

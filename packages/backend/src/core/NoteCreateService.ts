@@ -344,7 +344,7 @@ export class NoteCreateService implements OnApplicationShutdown, OnModuleInit {
 			if (data.prepareGridspaceQuote && (data.multiNote.includeDefault || data.multiNote.channelIds.length + data.multiNote.channelTargets.length !== 1)) {
 				throw new PlacementError('incompatible-destination');
 			}
-			if (data.visibility !== 'public') throw new PlacementError('public-visibility-required');
+			if (data.visibility !== 'public' && !(data.multiNote.includeDefault && data.visibility === 'home')) throw new PlacementError('public-visibility-required');
 		}
 		// Resolve live source permissions only after checking for an already committed request.
 		const quote = await data.prepareGridspaceQuote?.();

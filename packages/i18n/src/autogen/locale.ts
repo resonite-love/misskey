@@ -15235,6 +15235,10 @@ export interface Locale extends ILocale {
          */
         "requiresPublic": string;
         /**
+         * チャンネルと同時に投稿するには、公開範囲を「パブリック」か「ホーム」に変更してください。
+         */
+        "requiresPublicOrHome": string;
+        /**
          * チャンネルに公開
          */
         "channelVisibility": string;
