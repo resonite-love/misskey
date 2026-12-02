@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it, vi } from 'vitest';
-import { canUseDestinations, initialDestinations, placementParams, recoverNoteCreate, startNoteCreate, sameChannel } from '@/utility/multi-note.js';
+import { canUseDestinations, getDestinationVisibility, initialDestinations, placementParams, recoverNoteCreate, startNoteCreate, sameChannel } from '@/utility/multi-note.js';
 
 const local = { origin: 'https://local.example', channelId: '1', name: 'Talk', color: '#000' };
 const peer = { ...local, origin: 'https://peer.example' };
@@ -35,6 +35,21 @@ describe('note destinations', () => {
 		expect(canUseDestinations({ includeDefault: true, channels: [local, sensitive] }, 'public')).toBe(true);
 		expect(canUseDestinations(initialDestinations(sensitive), 'home')).toBe(false);
 		expect(canUseDestinations({ includeDefault: true, channels: [{ ...sensitive, allowRenoteToExternal: false }] }, 'public')).toBe(false);
+	});
+
+	it.each(['public', 'home', 'followers', 'specified'] as const)('uses channel visibility without overwriting the selected %s visibility', visibility => {
+		for (const channel of [local, peer, { ...peer, isSensitive: true }]) {
+			const destinations = initialDestinations(channel);
+			expect(getDestinationVisibility(destinations, visibility)).toBe('public');
+			expect(canUseDestinations(destinations, getDestinationVisibility(destinations, visibility))).toBe(true);
+			expect(getDestinationVisibility({ ...destinations, includeDefault: true }, visibility)).toBe(visibility);
+			expect(getDestinationVisibility(initialDestinations(), visibility)).toBe(visibility);
+		}
+	});
+	it('keeps a mixed followers post blocked until its normal visibility is explicitly changed', () => {
+		const destinations = { includeDefault: true, channels: [local, peer] };
+		expect(canUseDestinations(destinations, getDestinationVisibility(destinations, 'followers'))).toBe(false);
+		expect(canUseDestinations(destinations, getDestinationVisibility(destinations, 'public'))).toBe(true);
 	});
 });
 

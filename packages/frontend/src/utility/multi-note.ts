@@ -88,6 +88,10 @@ export function canUseDestinations(destinations: NoteDestinations, visibility: s
 	return visibility === 'public' && (!destinations.includeDefault || destinations.channels.every(channel => channel.allowRenoteToExternal !== false));
 }
 
+export function getDestinationVisibility(destinations: NoteDestinations, visibility: entities.Note['visibility']): entities.Note['visibility'] {
+	return !destinations.includeDefault && destinations.channels.length > 0 ? 'public' : visibility;
+}
+
 export async function startNoteCreate(accountId: string, input: entities.NotesCreateRequest, draftSnapshot: string): Promise<PendingNoteCreate> {
 	// Capture the exact JSON payload. Vue refs, plugins and the API client's token injection must not mutate a retry.
 	const snapshot = JSON.parse(JSON.stringify(input)) as entities.NotesCreateRequest;

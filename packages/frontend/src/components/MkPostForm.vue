@@ -19,7 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</button>
 		</template>
 		<template v-if="placementForm || !(targetChannel != null && fixed)">
-			<button v-if="!fixedQuoteDestination && (targetChannel == null || placementForm)" ref="visibilityButton" v-tooltip="i18n.ts.visibility" :class="['_button', $style.headerRightItem, $style.visibility]" @click="setVisibility">
+			<button v-if="!channelOnlyPost && !fixedQuoteDestination && (targetChannel == null || placementForm)" ref="visibilityButton" v-tooltip="i18n.ts.visibility" :class="['_button', $style.headerRightItem, $style.visibility]" @click="setVisibility">
 				<span v-if="visibility === 'public'"><i class="ti ti-world"></i></span>
 				<span v-if="visibility === 'home'"><i class="ti ti-home"></i></span>
 				<span v-if="visibility === 'followers'"><i class="ti ti-lock"></i></span>
@@ -28,10 +28,10 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</button>
 			<button v-else class="_button" :class="[$style.headerRightItem, $style.visibility]" disabled>
 				<span><i class="ti ti-device-tv"></i></span>
-				<span :class="$style.headerRightButtonText">{{ fixedQuoteDestination?.name ?? targetChannel?.name }}</span>
+				<span :class="$style.headerRightButtonText">{{ channelOnlyPost ? i18n.ts._multiNote.channelVisibility : fixedQuoteDestination?.name ?? targetChannel?.name }}</span>
 			</button>
 		</template>
-		<button v-if="visibility !== 'specified'" ref="deliveryButton" v-tooltip="deliveryLabel" class="_button" :class="[$style.headerRightItem, { [$style.danger]: delivery === 'local' }]" :disabled="localDeliveryRequired" :aria-label="deliveryLabel" aria-haspopup="menu" :aria-expanded="deliveryMenuOpen" data-testid="post-form-delivery" @click="openDeliveryMenu">
+		<button v-if="postVisibility !== 'specified'" ref="deliveryButton" v-tooltip="deliveryLabel" class="_button" :class="[$style.headerRightItem, { [$style.danger]: delivery === 'local' }]" :disabled="localDeliveryRequired" :aria-label="deliveryLabel" aria-haspopup="menu" :aria-expanded="deliveryMenuOpen" data-testid="post-form-delivery" @click="openDeliveryMenu">
 			<i :class="deliveryOption.icon" aria-hidden="true"></i>
 		</button>
 		<button ref="otherSettingsButton" v-tooltip="i18n.ts.other" class="_button" :class="$style.headerRightItem" @click="showOtherSettings"><i class="ti ti-dots"></i></button>
@@ -44,7 +44,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</div>
 		</button>
 	</MkPostFormHeader>
-	<MkNoteDestinations v-if="placementForm" v-model="destinations" :localOrigin="localOrigin" :localOnly="effectiveLocalOnly" :visibility="visibility" :disabled="posting || preparing || posted || legacyPlacementQuote" :peerEnabled="instance.features?.multiNotePeer === true" :token="candidateToken"/>
+	<MkNoteDestinations v-if="placementForm" v-model="destinations" :localOrigin="localOrigin" :localOnly="effectiveLocalOnly" :visibility="postVisibility" :disabled="posting || preparing || posted || legacyPlacementQuote" :peerEnabled="instance.features?.multiNotePeer === true" :token="candidateToken"/>
 	<MkInfo v-for="key in otherPendingDrafts" :key="key">
 		<button type="button" class="_textButton" @click="openPendingDraft(key)">{{ i18n.ts._multiNote.openPendingDraft }}</button>
 	</MkInfo>
@@ -60,7 +60,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	<MkGridspaceNoteLinkPreview v-if="gridspaceQuote" :class="$style.targetNote" :url="gridspaceQuote" composing :quoteDestination="fixedQuoteDestination ?? (keepDestinationSelection ? destinations.channels[0] : null)" quote/>
 	<div v-if="gridspaceQuote" :class="$style.withQuote"><i class="ti ti-quote"></i> {{ i18n.ts.quoteAttached }}<button v-if="!fixedQuoteDestination" class="_button" :aria-label="i18n.ts.remove" @click="gridspaceQuote = null"><i class="ti ti-x"></i></button></div>
 	<div v-if="quoteId" :class="$style.withQuote"><i class="ti ti-quote"></i> {{ i18n.ts.quoteAttached }}<button @click="quoteId = null; renoteTargetNote = null;"><i class="ti ti-x"></i></button></div>
-	<div v-if="visibility === 'specified'" :class="$style.toSpecified">
+	<div v-if="postVisibility === 'specified'" :class="$style.toSpecified">
 		<span style="margin-right: 8px;">{{ i18n.ts.recipient }}</span>
 		<div :class="$style.visibleUsers">
 			<span v-for="u in visibleUsers" :key="u.id" :class="$style.visibleUser">
@@ -116,7 +116,7 @@ import type { PollEditorModelValue } from '@/components/MkPollEditor.vue';
 import type { UploaderItem } from '@/composables/use-uploader.js';
 import MkPostFormActionBar from '@/components/MkPostFormActionBar.vue';
 import MkNoteDestinations from '@/components/MkNoteDestinations.vue';
-import { sameChannel, canUseDestinations, initialDestinations, noteInputHash, placementParams, recoverNoteCreate, startNoteCreate, withDraftLock } from '@/utility/multi-note.js';
+import { sameChannel, canUseDestinations, getDestinationVisibility, initialDestinations, noteInputHash, placementParams, recoverNoteCreate, startNoteCreate, withDraftLock } from '@/utility/multi-note.js';
 import type { NoteDestinations, PendingNoteCreate } from '@/utility/multi-note.js';
 import MkPostFormFields from '@/components/MkPostFormFields.vue';
 import MkPostFormHeader from '@/components/MkPostFormHeader.vue';
@@ -262,6 +262,8 @@ const fixedReference = computed(() => !!fixedQuoteDestination.value && !!gridspa
 	!replyTargetNote.value && !renoteTargetNote.value && !quoteId.value && !scheduledAt.value &&
 	!destinations.value.includeDefault && destinations.value.channels.length === 1 && sameChannel(destinations.value.channels[0], fixedQuoteDestination.value));
 const placementSubmission = computed(() => placementForm.value || fixedReference.value);
+const channelOnlyPost = computed(() => placementSubmission.value && !destinations.value.includeDefault && destinations.value.channels.length > 0);
+const postVisibility = computed(() => placementSubmission.value ? getDestinationVisibility(destinations.value, visibility.value) : visibility.value);
 const explicitDestinations = computed(() => !!fixedQuoteDestination.value || (keepDestinationSelection.value && (!destinations.value.includeDefault || destinations.value.channels.length > 0)));
 const hasPlacements = computed(() => placementSubmission.value && destinations.value.channels.length > 0);
 const placementsUnavailable = computed(() => hasPlacements.value && (instance.features?.multiNote !== true ||
@@ -281,7 +283,7 @@ const delivery = computed(() => getNoteDelivery({ localOnly: effectiveLocalOnly.
 const deliveryOption = computed(() => getNoteDeliveryOptions()[delivery.value]);
 const deliveryLabel = computed(() => `${i18n.ts._visibility.delivery}：${deliveryOption.value.label}`);
 const deliveryMenuOpen = ref(false);
-const relayDeliveryDisabled = computed(() => delivery.value === 'noRelay' && visibility.value !== 'specified');
+const relayDeliveryDisabled = computed(() => delivery.value === 'noRelay' && postVisibility.value !== 'specified');
 
 const serverDraftId = ref<string | null>(null);
 const postFormActions = getPluginHandlers('post_form_action');
@@ -375,7 +377,7 @@ const cwTextLength = computed((): number => {
 const maxCwTextLength = 100;
 
 const canPost = computed((): boolean => {
-	return !missingDraftAccountId.value && !placementsUnavailable.value && !unsupportedQuoteDestination.value && !invalidQuoteDestinations.value && (!explicitDestinations.value || placementSubmission.value) && (!placementSubmission.value || canUseDestinations(destinations.value, visibility.value)) && !preparing.value &&
+	return !missingDraftAccountId.value && !placementsUnavailable.value && !unsupportedQuoteDestination.value && !invalidQuoteDestinations.value && (!explicitDestinations.value || placementSubmission.value) && (!placementSubmission.value || canUseDestinations(destinations.value, postVisibility.value)) && !preparing.value &&
 		!props.mock && !resolvingLinkedQuote.value && !posting.value && !posted.value && !uploader.uploading.value && (uploader.items.value.length === 0 || uploader.readyForUpload.value) &&
 		(
 			1 <= textLength.value ||
@@ -410,7 +412,7 @@ watch(text, () => {
 	checkMissingMention();
 }, { immediate: true });
 
-watch(visibility, () => {
+watch(postVisibility, () => {
 	checkMissingMention();
 }, { immediate: true });
 
@@ -514,7 +516,7 @@ function watchForDraft() {
 }
 
 function checkMissingMention() {
-	if (visibility.value === 'specified') {
+	if (postVisibility.value === 'specified') {
 		const ast = mfm.parse(text.value);
 
 		for (const x of extractMentions(ast)) {
@@ -597,6 +599,7 @@ function updateFileName(file: Misskey.entities.DriveFile, name: Misskey.entities
 }
 
 function setVisibility() {
+	if (channelOnlyPost.value) return;
 	if (fixedQuoteDestination.value || (targetChannel.value && !placementForm.value)) {
 		visibility.value = 'public';
 		localOnly.value = true; // TODO: チャンネルが連合するようになった折には消す
@@ -635,7 +638,7 @@ function openDeliveryMenu() {
 }
 
 async function setDelivery(mode: NoteDelivery) {
-	if (localDeliveryRequired.value || visibility.value === 'specified' || mode === delivery.value) return;
+	if (localDeliveryRequired.value || postVisibility.value === 'specified' || mode === delivery.value) return;
 	const neverShowInfo = miLocalStorage.getItem('neverShowLocalOnlyInfo');
 
 	if (mode === 'local' && neverShowInfo !== 'true') {
@@ -1375,7 +1378,7 @@ async function sendPost(ev?: PointerEvent) {
 		}
 	}
 
-	if (placementSubmission.value && !canUseDestinations(destinations.value, visibility.value)) return;
+	if (placementSubmission.value && !canUseDestinations(destinations.value, postVisibility.value)) return;
 
 	if (uploader.items.value.some(x => x.uploaded == null)) {
 		await uploadFiles();
@@ -1397,10 +1400,10 @@ async function sendPost(ev?: PointerEvent) {
 		channelId: !placementSubmission.value ? targetChannel.value?.id : undefined,
 		poll: poll.value,
 		cw: useCw.value ? cw.value ?? '' : null,
-		localOnly: visibility.value === 'specified' ? false : effectiveLocalOnly.value,
+		localOnly: postVisibility.value === 'specified' ? false : effectiveLocalOnly.value,
 		noRelay: skipRelays,
-		visibility: visibility.value,
-		visibleUserIds: visibility.value === 'specified' ? visibleUsers.value.map(u => u.id) : undefined,
+		visibility: postVisibility.value,
+		visibleUserIds: postVisibility.value === 'specified' ? visibleUsers.value.map(u => u.id) : undefined,
 		reactionAcceptance: reactionAcceptance.value,
 	};
 

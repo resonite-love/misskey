@@ -15235,6 +15235,10 @@ export interface Locale extends ILocale {
          */
         "requiresPublic": string;
         /**
+         * チャンネルに公開
+         */
+        "channelVisibility": string;
+        /**
          * チャンネルだけに掲載します。投稿と添付ファイルは、既存の公開チャンネルと同じ条件でURLから開けます。
          */
         "channelOnly": string;

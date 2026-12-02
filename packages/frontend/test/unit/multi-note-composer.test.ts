@@ -29,7 +29,7 @@ vi.mock('@/store.js', async () => {
 	const { ref } = await import('vue');
 	return { store: { set: vi.fn(), s: { reactionAcceptance: null, visibility: 'public', localOnly: false, noRelay: false }, r: { tips: ref({ postForm: true }) }, model: (key: string) => ref(key === 'postFormHashtags' ? '' : false) } };
 });
-vi.mock('@/i18n.js', () => ({ i18n: { ts: { quoteAttached: 'Quote attached', quoteQuestion: 'Quote?', invisibleNote: 'Unavailable', schedulePost: 'Schedule', _drafts: {}, _visibility: { public: 'Public', delivery: 'Delivery', deliveryPublic: 'Federate', noRelay: 'Skip relays', disableFederation: 'Local only' }, _multiNote: { singleQuoteDestination: 'Choose one channel for this quote', pendingCreate: 'Pending', confirmed: 'Confirmed', checkResult: 'Check' }, _channel: {}, _postForm: { _placeholders: {} } } } }));
+vi.mock('@/i18n.js', () => ({ i18n: { ts: { quoteAttached: 'Quote attached', quoteQuestion: 'Quote?', invisibleNote: 'Unavailable', schedulePost: 'Schedule', _drafts: {}, _visibility: { public: 'Public', followers: 'Followers', delivery: 'Delivery', deliveryPublic: 'Federate', noRelay: 'Skip relays', disableFederation: 'Local only' }, _multiNote: { channelVisibility: 'Channel publication', singleQuoteDestination: 'Choose one channel for this quote', pendingCreate: 'Pending', confirmed: 'Confirmed', checkResult: 'Check' }, _channel: {}, _postForm: { _placeholders: {} } } } }));
 vi.mock('@/plugin.js', () => ({ getPluginHandlers: handlers }));
 vi.mock('@/accounts.js', () => ({ getAccounts: async () => [], getAccountMenu: vi.fn() }));
 vi.mock('@/utility/autocomplete.js', () => ({ Autocomplete: class { detach() {} } }));
@@ -75,6 +75,7 @@ function openComposer(channelPage = true, props: Partial<PostFormProps> = {}) {
 }
 
 beforeEach(() => {
+	prefer.s.defaultNoteVisibility = 'public';
 	sessionAccount.id = 'author';
 	api.mockReset();
 	delegatedPost.mockReset();
@@ -93,6 +94,36 @@ beforeEach(() => {
 
 const quoteSource = { id: 'quoted', visibility: 'public', text: 'Original', user: { id: 'other' }, files: [], channelId: null } as unknown as entities.Note;
 const paste = (element: HTMLElement, value: string) => fireEvent.paste(element, { clipboardData: { items: [], getData: () => value } });
+
+it.each([false, true])('posts directly to a channel with followers as the default (peer=%s)', async peer => {
+	prefer.s.defaultNoteVisibility = 'followers';
+	const destination = { ...channel, origin: peer ? channel.origin : new URL(url).origin };
+	api.mockResolvedValueOnce({ createdNote: { id: 'channel-only' } });
+	const form = openComposer(false, { initialChannelDestination: destination, initialText: 'Channel note' });
+	await waitFor(() => expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false));
+	expect((form.getByRole('button', { name: 'Channel publication' }) as HTMLButtonElement).disabled).toBe(true);
+	await fireEvent.click(form.getByTestId('post-form-submit'));
+	await waitFor(() => expect(form.emitted().posted).toHaveLength(1));
+	expect(api.mock.calls[0][1]).toMatchObject({ visibility: 'public', localOnly: true, includeDefault: false });
+	expect(prefer.s.defaultNoteVisibility).toBe('followers');
+});
+
+it('restores followers visibility and blocks mixed publication when a normal destination is added', async () => {
+	prefer.s.defaultNoteVisibility = 'followers';
+	const form = openComposer(false, { initialText: 'Keep the default audience' });
+	await waitFor(() => expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false));
+	expect(form.getByRole('button', { name: 'Followers' })).toBeTruthy();
+	await fireEvent.click(form.getByTestId('channel-only'));
+	expect(form.queryByRole('button', { name: 'Followers' })).toBeNull();
+	expect(form.getByRole('button', { name: 'Channel publication' })).toBeTruthy();
+	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false);
+	await fireEvent.click(form.getByTestId('mixed-destinations'));
+	expect(form.getByRole('button', { name: 'Followers' })).toBeTruthy();
+	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(true);
+	expect(prefer.s.defaultNoteVisibility).toBe('followers');
+	await fireEvent.click(form.getByTestId('channel-only'));
+	expect((form.getByTestId('post-form-submit') as HTMLButtonElement).disabled).toBe(false);
+});
 
 it.each([true, false])('pastes a local note URL as a quote while retaining the selected channel (peer=%s)', async peer => {
 	const destination = { ...channel, origin: peer ? channel.origin : new URL(url).origin };
