@@ -59,11 +59,18 @@ describe('shared music status', () => {
 		expect(misskeyApi).toHaveBeenCalledTimes(1);
 	});
 
-	test('does not query opted-out or remote users', async () => {
+	test('does not query users without a music lookup hint', async () => {
 		mount(shallowRef(user('off', { hasMusicStatus: false })));
-		mount(shallowRef(user('remote', { host: 'example.com' })));
+		mount(shallowRef(user('remote', { host: 'example.com', hasMusicStatus: false })));
 		await vi.advanceTimersByTimeAsync(100);
 		expect(misskeyApi).not.toHaveBeenCalled();
+	});
+
+	test('queries paired users and synthetic peer IDs when the server supplies the hint', async () => {
+		mount(shallowRef(user('alice', { host: 'paired.example' })));
+		mount(shallowRef(user('gridspace:peer', { host: 'paired.example' })));
+		await vi.advanceTimersByTimeAsync(100);
+		expect(misskeyApi).toHaveBeenCalledWith('users/now-playing', { userIds: ['alice', 'gridspace:peer'] }, undefined, expect.any(AbortSignal));
 	});
 
 	test('clears the song when playback stops or retrieval fails', async () => {

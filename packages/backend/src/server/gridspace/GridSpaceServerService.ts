@@ -10,6 +10,7 @@ import { bindThis } from '@/decorators.js';
 import { resolveGridspaceConfig } from '@/core/gridspace/peer-protocol.js';
 import { GridspaceNoteService } from '@/core/gridspace/GridspaceNoteService.js';
 import { TimelinePeerService } from '@/core/gridspace/timeline/TimelinePeerService.js';
+import { GridspaceNowPlayingService } from '@/core/gridspace/GridspaceNowPlayingService.js';
 import { GridspaceLinkError, GridspaceLinkService } from '@/core/gridspace/GridspaceLinkService.js';
 import { GridspaceHistoryService } from '@/core/gridspace/GridspaceHistoryService.js';
 import { GridspaceSearchService } from '@/core/gridspace/GridspaceSearchService.js';
@@ -48,6 +49,7 @@ export class GridSpaceServerService {
 		@Inject(DI.config) config: Config,
 		@Inject(DI.redis) private redis: Redis.Redis,
 		private links: GridspaceLinkService,
+		private musicStatus: GridspaceNowPlayingService,
 		private notes: GridspaceNoteService,
 		private timelinePeer: TimelinePeerService,
 		private history: GridspaceHistoryService,
@@ -110,7 +112,7 @@ export class GridSpaceServerService {
 		input => this.reactions.peerRead(input), input => this.reactionDelivery.receive(input), noteIds => this.notes.readMany(noteIds), input => this.channels.peerList(input), input => this.channels.peerDelete(input), input => this.drive.peer(input), input => this.content.peer(input), input => this.sharedDrive.peer(input), input => this.managed.peer(input), input => this.channels.peerUpdate(input), input => this.noteMenus.peer(input, userId => this.limitAction(userId, 'gridspace/note-menu', 60)), input => this.publicNotes.local(input), input => this.reactionNotifications.receive(input), async input => {
 			if (input.shared) await this.notes.sync(input.noteId);
 			return this.timelinePeer.receive(input.noteId);
-		}, () => this.timelinePeer.receiveChanges(), input => this.noteClips.peer(input), input => this.emojiSync.peer(input), { enabled: this.placements.enabled, routes: this.placementRoutes() });
+		}, () => this.timelinePeer.receiveChanges(), input => this.noteClips.peer(input), input => this.emojiSync.peer(input), { enabled: this.placements.enabled, routes: this.placementRoutes() }, input => this.musicStatus.peer(input));
 		done();
 	}
 }

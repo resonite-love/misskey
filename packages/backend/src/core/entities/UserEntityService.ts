@@ -480,7 +480,9 @@ export class UserEntityService implements OnModuleInit {
 			}))) : [],
 			isBot: user.isBot,
 			isCat: user.isCat,
-			hasMusicStatus: user.host == null && user.showNowPlaying && user.lastFmUsername != null,
+			// For the configured peer this is a lookup hint; its source still enforces publication.
+			hasMusicStatus: user.host == null ? user.showNowPlaying && user.lastFmUsername != null
+				: !!this.config.gridspace?.enabled && user.host === new URL(this.config.gridspace.peerUrl).host,
 			requireSigninToViewContents: user.requireSigninToViewContents === false ? undefined : true,
 			makeNotesFollowersOnlyBefore: user.makeNotesFollowersOnlyBefore ?? undefined,
 			makeNotesHiddenBefore: user.makeNotesHiddenBefore ?? undefined,

@@ -78,7 +78,7 @@ export function useNowPlaying(getUser: () => (Pick<User, 'host'> & Partial<Pick<
 	onMounted(() => {
 		watch(() => {
 			const user = getUser();
-			return user?.host == null && user?.hasMusicStatus ? user.id : null;
+			return user?.hasMusicStatus ? user.id : null;
 		}, id => {
 			release();
 			if (!id) return;

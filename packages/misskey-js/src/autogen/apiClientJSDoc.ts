@@ -5336,7 +5336,7 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * List currently playing tracks from recently active local users who allow public discovery.
+     * List currently playing tracks from recently active local and paired-server users who allow public discovery.
      *
      * **Credential required**: *No*
      */
@@ -5490,7 +5490,7 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
-     * Get the current Last.fm track for opted-in local users. Returns null when playback is unavailable.
+     * Get the current Last.fm track for opted-in local and paired-server users. Returns null when playback is unavailable.
      *
      * **Credential required**: *No*
      */

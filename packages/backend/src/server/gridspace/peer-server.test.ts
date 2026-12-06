@@ -60,6 +60,36 @@ test('sync defers unshareable references without acknowledging delivery or hidin
 	expect((await inject('sync')).statusCode).toBe(503);
 });
 
+test('paired music reads require a fresh signature, validate bounded inputs and advertise support', async () => {
+	const music = vi.fn(async () => ({ origin: r.origin, items: [] }));
+	const app = Fastify(); servers.push(app);
+	const used = new Set<string>();
+	await app.register(fastifyRawBody, { global: false, encoding: null, runFirst: true });
+	await app.register(async child => {
+		const handlers = new Array(28).fill(undefined) as Parameters<typeof registerGridspacePeer> extends [unknown, unknown, unknown, ...infer Rest] ? Rest : never;
+		handlers[27] = music;
+		registerGridspacePeer(child, r, async key => { if (used.has(key)) return false; used.add(key); return true; }, ...handlers);
+	}, { prefix: '/gridspace/v1' });
+	expect((await app.inject(request())).json().features).toContain('music-status-v1');
+	const url = '/gridspace/v1/music-status';
+	const payload = Buffer.from(JSON.stringify({ userIds: ['source'], viewerId: 'viewer' }));
+	expect((await app.inject({ method: 'POST', url, payload, headers: { 'content-type': 'application/json' } })).statusCode).toBe(403);
+	const headers = createGridspaceHeaders(g, 'POST', url, payload);
+	const result = await app.inject({ method: 'POST', url, payload, headers });
+	expect(result.statusCode).toBe(200);
+	expect(result.headers['cache-control']).toBe('no-store');
+	expect(music).toHaveBeenCalledExactlyOnceWith({ userIds: ['source'], viewerId: 'viewer' });
+	expect((await app.inject({ method: 'POST', url, payload, headers })).statusCode).toBe(409);
+	for (const input of [{}, { limit: 21 }, { userIds: [] }, { userIds: ['source', 'source'] }, { userIds: ['../bad'] }, { userIds: ['source'], limit: 1 }, { limit: 1, viewerId: 'gridspace:visitor' }, { userIds: Array.from({ length: 41 }, (_, i) => `user${i}`) }]) {
+		const body = Buffer.from(JSON.stringify(input));
+		expect((await app.inject({ method: 'POST', url, payload: body, headers: createGridspaceHeaders(g, 'POST', url, body) })).statusCode).toBe(400);
+	}
+	expect(music).toHaveBeenCalledTimes(1);
+	music.mockRejectedValueOnce(new Error('provider failed'));
+	const body = Buffer.from(JSON.stringify({ limit: 1 }));
+	expect((await app.inject({ method: 'POST', url, payload: body, headers: createGridspaceHeaders(g, 'POST', url, body) })).statusCode).toBe(503);
+});
+
 describe('GridSpace channel actions', () => {
 	test('preserves absent notification consent as a signed peer error', async () => {
 		const notifications = vi.fn(async () => { throw Object.assign(new Error('Notification consent absent'), { code: 'NOTIFICATIONS_NOT_GRANTED' }); });
