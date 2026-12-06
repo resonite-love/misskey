@@ -14,7 +14,7 @@ import type { PrivatePeerRequest, PrivateWireNote } from './private-protocol.js'
 test.each([true, false])('own followers-only renote preview uses the related batch and rechecks access (%s)', async readable => {
 	const parent = { id: 'wrapper', userId: 'viewer', channelId: null, visibility: 'followers', text: null, renoteId: 'target', fileIds: [] };
 	const target = { id: 'target', userId: 'viewer', channelId: null, visibility: 'followers', text: 'Own original', renoteId: null, fileIds: [] };
-	const query = mockDeep<SelectQueryBuilder<MiNote>>(); query.andWhere.mockReturnValue(query);
+	const query = mockDeep<SelectQueryBuilder<MiNote>>(); query.andWhere.mockReturnValue(query); query.select.mockReturnValue(query);
 	const read = vi.fn().mockResolvedValueOnce([target]).mockResolvedValueOnce([parent]).mockResolvedValueOnce(readable ? [target] : []);
 	const service = Object.assign(Object.create(GridspacePrivateService.prototype), {
 		collectionClient: false, authorizeRead: vi.fn(async () => ({ localUserId: 'viewer', initiator: false })), sourceNotes: vi.fn(async () => [parent]),
@@ -32,7 +32,7 @@ test.each(([
 ] as PrivatePeerRequest[]).flatMap(input => [true, false].map(stillReadable => ({ input, stillReadable }))))('embeds only a readable same-channel RN in %j', async ({ input, stillReadable }) => {
 	const parent = { id: 'wrapper', channelId: 'channel', text: null, renoteId: 'target' };
 	const target = { id: 'target', channelId: 'channel', text: 'Original', renoteId: 'deeper' };
-	const query = mockDeep<SelectQueryBuilder<MiNote>>(); query.andWhere.mockReturnValue(query);
+	const query = mockDeep<SelectQueryBuilder<MiNote>>(); query.andWhere.mockReturnValue(query); query.select.mockReturnValue(query);
 	const read = vi.fn().mockResolvedValueOnce([target]).mockResolvedValueOnce([parent]).mockResolvedValueOnce(stillReadable ? [target] : []);
 	const pack = vi.fn(async (note: MiNote) => ({ ...note, renoteId: note.id === 'wrapper' ? 'target' : null, filterActors: [] }));
 	const reactions = vi.fn(async () => []);
@@ -66,7 +66,7 @@ test.each([true, false])('destination filters the embedded target and strips int
 test.each([true, false])('a placed native RN includes its original only while it remains readable (%s)', async stillReadable => {
 	const parent = { id: 'wrapper', channelId: null, multiNoteKind: 'root', includeDefault: false, text: null, renoteId: 'target' };
 	const target = { id: 'target', channelId: null, visibility: 'public', includeDefault: true, text: 'Original', renoteId: null };
-	const query = mockDeep<SelectQueryBuilder<MiNote>>(); query.andWhere.mockReturnValue(query);
+	const query = mockDeep<SelectQueryBuilder<MiNote>>(); query.andWhere.mockReturnValue(query); query.select.mockReturnValue(query);
 	const read = vi.fn().mockResolvedValueOnce([target]).mockResolvedValueOnce([parent]).mockResolvedValueOnce(stillReadable ? [target] : []);
 	const pack = vi.fn(async (note: MiNote) => ({ ...note, filterActors: [] }));
 	const service = Object.assign(Object.create(GridspacePrivateService.prototype), {

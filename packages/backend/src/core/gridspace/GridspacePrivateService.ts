@@ -59,6 +59,9 @@ import { TimelineReferenceService } from './timeline/TimelineReferenceService.js
 import { TIMELINE_AUTHORIZATION_TTL_MS, type TimelineOptions, type TimelinePosition, type TimelineReference } from './timeline/timeline-protocol.js';
 import { TimelinePublicListSource, type PublicListRequest } from './timeline/TimelinePublicListSource.js';
 
+// Post-pack ACL queries need identity and relative-policy deadlines, never another body.
+const notePolicyFields = ['note.id', 'note.userId', 'user.id', 'user.makeNotesHiddenBefore', 'user.makeNotesFollowersOnlyBefore'];
+
 @Injectable()
 export class GridspacePrivateService {
 	private readonly peer: GridspacePeerConfig | null;
@@ -306,7 +309,7 @@ export class GridspacePrivateService {
 			const policyChanged = changes?.events.some(event => !event.noteId && (!event.affectedUserId || event.affectedUserId === link.localUserId));
 			const retainedIds = new Set(input.ids ?? []);
 			const packedIds = page.notes.flatMap(note => [note.id, ...(note.renote ? [note.renote.id] : [])]);
-			const policies = packedIds.length ? await this.search.read(this.query(link.localUserId, { mode: 'show' }, undefined, true).andWhere('note.id IN (:...leaseIds)', { leaseIds: packedIds })) : [];
+			const policies = packedIds.length ? await this.search.read(this.query(link.localUserId, { mode: 'show' }, undefined, true).select(notePolicyFields).andWhere('note.id IN (:...leaseIds)', { leaseIds: packedIds })) : [];
 			const finalAllowed = new Set(policies.map(note => note.id));
 			page.notes = page.notes.filter(note => finalAllowed.has(note.id));
 			for (const note of page.notes) if (note.renote && !finalAllowed.has(note.renote.id)) { delete note.renote; note.renoteId = null; }
@@ -670,9 +673,11 @@ export class GridspacePrivateService {
 		// Recheck each note after packing attachments/polls. The caller also rechecks
 		// the account grant before returning, without repeating that peer round trip here.
 		const freshQuery = (input.contextMode ?? input.mode) === 'context' ? await this.contextQuery(link.localUserId, sourceInput) : this.query(link.localUserId, sourceInput);
-		const fresh = selected.length ? await this.search.read(freshQuery.andWhere('note.id IN (:...selected)', { selected: selected.map(note => note.id) })) : [];
+		const [fresh, freshRelated] = await Promise.all([
+			selected.length ? this.search.read(freshQuery.select(notePolicyFields).andWhere('note.id IN (:...selected)', { selected: selected.map(note => note.id) })) : Promise.resolve([]),
+			relatedIds.length ? this.search.read(relatedQuery().select(notePolicyFields).andWhere('note.id IN (:...related)', { related: relatedIds })) : Promise.resolve([]),
+		]);
 		const allowed = new Set(fresh.map(note => note.id));
-		const freshRelated = relatedIds.length ? await this.search.read(relatedQuery().andWhere('note.id IN (:...related)', { related: relatedIds })) : [];
 		const relatedAllowed = new Set(freshRelated.map(note => note.id));
 		for (const note of packed) {
 			if (note.replyId && !relatedAllowed.has(note.replyId)) note.replyId = null;

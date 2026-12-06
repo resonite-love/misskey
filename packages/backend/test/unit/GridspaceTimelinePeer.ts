@@ -12,7 +12,7 @@ const origin = 'https://peer.example';
 const input = { channelActorId: 'viewer', mode: 'validate', contextMode: 'home', timelineValidate: true, ids: ['note'] } as PrivatePeerRequest;
 
 function fixture(now: number, policy: { hidden?: number; followers?: number } = {}) {
-	const query = { andWhere: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis() };
+	const query = { select: vi.fn().mockReturnThis(), andWhere: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis() };
 	const note = { id: 'note', uri: `${origin}/notes/note`, userId: 'author', user: { makeNotesHiddenBefore: policy.hidden, makeNotesFollowersOnlyBefore: policy.followers } };
 	const packed = { id: 'note', uri: note.uri, origin } as PrivateWireNote;
 	const authorizeRead = vi.fn().mockResolvedValue({ localUserId: 'viewer', initiator: false });
