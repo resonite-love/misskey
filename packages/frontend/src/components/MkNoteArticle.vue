@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <template>
 <article :class="[$style.article, { [$style.compactTop]: compactTop, [$style.hoverOnly]: footerOnHover, [$style.dense]: dense }]" data-note-article>
 	<MkNoteChannel :channel="channel" :placements="placements" display="bar"/>
-	<MkAvatar :class="[$style.avatar, { [$style.sticky]: stickyAvatar }]" :user="user" :link="avatarLink" :preview="avatarPreview"/>
+	<MkAvatar :class="[$style.avatar, { [$style.sticky]: stickyAvatar }]" :user="user" :link="avatarLink" :preview="avatarPreview" :musicStatus="avatarPreview"/>
 	<div :class="$style.main">
 		<slot name="header"/>
 		<div style="container-type: inline-size;"><slot/></div>

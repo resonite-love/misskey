@@ -36,6 +36,12 @@ export class MiUser {
 	})
 	public hideOnlineStatus: boolean;
 
+	@Column('varchar', { length: 50, nullable: true })
+	public lastFmUsername: string | null;
+
+	@Column('boolean', { default: false })
+	public showNowPlaying: boolean;
+
 	@Column('varchar', {
 		length: 128,
 		comment: 'The username of the User.',

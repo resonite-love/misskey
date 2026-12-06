@@ -192,6 +192,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</MkSwitch>
 		</SearchMarker>
 
+		<SearchMarker :keywords="['music', 'nowPlaying', 'status']">
+			<MkSwitch v-model="showMusicStatusInNoteHeader">
+				<template #label><SearchLabel>{{ i18n.ts._nowPlaying.showInNoteHeader }}</SearchLabel></template>
+				<template #caption>{{ i18n.ts._nowPlaying.showInNoteHeaderDescription }}</template>
+			</MkSwitch>
+		</SearchMarker>
+
 		<FormSection>
 			<div class="_formLinksGrid">
 				<FormLink to="/settings/theme/manage"><template #icon><i class="ti ti-tool"></i></template>{{ i18n.ts._theme.manage }}<template #suffix>{{ themesCount }}</template></FormLink>
@@ -228,8 +235,10 @@ import { uniqueBy } from '@/utility/array.js';
 import { definePage } from '@/page.js';
 import { prefer } from '@/preferences.js';
 import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
+
 import { checkDragDataType, getDragData, getPlainDragData, setDragData, setPlainDragData } from '@/drag-and-drop.js';
 
+const showMusicStatusInNoteHeader = prefer.model('showMusicStatusInNoteHeader');
 const installedThemes = prefer.r.themes;
 const builtinThemes = ref<Theme[]>([]);
 getBuiltinThemes().then(themes => {

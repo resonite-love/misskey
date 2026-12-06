@@ -92,6 +92,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 	</div>
 	<MkPollEditor v-if="poll" v-model="poll" @destroyed="poll = null"/>
 	<MkNotePreview v-if="showPreview" :class="$style.preview" :text="text" :files="files" :poll="poll ?? undefined" :useCw="useCw" :cw="cw" :user="postAccount ?? $i"/>
+	<MkLastFmTrackCard v-if="sharedLastFmUrl && (!useCw || showPreview)" :url="sharedLastFmUrl" :class="$style.sharedTrack"/>
 	<div v-if="showingOptions" style="padding: 8px 16px;">
 	</div>
 	<footer ref="footerEl" :class="$style.footer"><MkPostFormActionBar :poll="!!poll" :useCw="useCw" drive showHashtags :hashtags="withHashtags" :mfm="showAddMfmFunction" :plugins="postFormActions.length > 0" @upload="chooseFileFromPc" @drive="chooseFileFromDrive" @poll="togglePoll" @cw="useCw = !useCw" @hashtags="withHashtags = !withHashtags" @mention="insertMention" @mfm="insertMfmFunction" @plugins="showActions" @emoji="insertEmoji"/></footer>
@@ -158,6 +159,8 @@ import { isGridspaceNoteLink, isConfiguredGridspaceNoteLink, parsePlacementRefer
 import { gridspacePost } from '@/utility/gridspace-post.js';
 import { getDefaultNoteDelivery, getNoteDelivery, getNoteDeliveryFlags, getNoteDeliveryOptions } from '@/utility/note-delivery.js';
 import type { NoteDelivery } from '@/utility/note-delivery.js';
+import MkLastFmTrackCard from '@/components/MkLastFmTrackCard.vue';
+import { getSharedLastFmTrackUrl } from '@/utility/lastfm-track.js';
 
 const $i = ensureSignin();
 
@@ -204,6 +207,7 @@ onBeforeUnmount(() => { linkedQuoteGeneration++; window.document.removeEventList
 const posting = ref(false);
 const posted = ref(false);
 const text = ref(props.initialText ?? '');
+const sharedLastFmUrl = computed(() => getSharedLastFmTrackUrl(props.initialText, text.value));
 const files = ref(props.initialFiles ?? []);
 const poll = ref<PollEditorModelValue | null>(null);
 const useCw = ref<boolean>(!!props.initialCw);
@@ -1985,4 +1989,8 @@ defineExpose({
 
 <style lang="scss" module>
 @use './post-form.scss';
+
+.sharedTrack {
+	margin: 0 20px 12px;
+}
 </style>

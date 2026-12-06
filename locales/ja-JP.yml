@@ -1,5 +1,27 @@
 _lang_: "日本語"
 
+_nowPlaying:
+  shareTrack: "「{title}」をノートで共有"
+  lastFm: "Last.fm"
+  openTrack: "「{title}」をLast.fmで開く"
+  lastFmIntegration: "Last.fm（再生中の曲）"
+  apiKey: "Last.fm APIキー"
+  apiKeyDescription: "APIキーの利用にはLast.fm Proが必要です。保存後すぐに反映します。保存済みのキーは表示しません。設定ファイルのキーより優先し、削除すると設定ファイルの値に戻ります。"
+  keyConfigured: "APIキーは設定済みです"
+  keyNotConfigured: "APIキーは未設定です"
+  clearApiKey: "保存したAPIキーを削除"
+  showInNoteHeader: "ユーザー名の右に再生中の曲を表示する"
+  showInNoteHeaderDescription: "オフにすると曲名の代わりにユーザーIDを表示します。アイコンの輪、プロフィール、ウィジェットの表示は変わりません。"
+  nobodyPlaying: "今、曲を公開している人はいません"
+  fetchFailed: "曲を取得できませんでした"
+  title: "再生中の曲"
+  playing: "再生中"
+  trackLabel: "再生中: {title} / {artist}（曲のページを開く）"
+  lastFmUsername: "Last.fmのユーザー名"
+  usernameDescription: "再生情報を取得するLast.fmのユーザー名を入力します。空欄にすると連携を解除します。"
+  share: "再生中の曲を公開する"
+  shareDescription: "Last.fmで公開されている再生情報を、このサーバーのタイムライン、プロフィール、ウィジェットに表示します。再生中でないときや取得できないときは表示しません。"
+
 headlineMisskey: "ノートでつながるネットワーク"
 introMisskey: "ようこそ！Misskeyは、オープンソースの分散型マイクロブログサービスです。\n「ノート」を作成して、いま起こっていることを共有したり、あなたについて皆に発信しよう📡\n「リアクション」機能で、皆のノートに素早く反応を追加することもできます👍\n新しい世界を探検しよう🚀"
 poweredByMisskeyDescription: "{name}は、オープンソースのプラットフォーム<b>Misskey</b>のサーバーのひとつです。"
@@ -2669,6 +2691,7 @@ _weekday:
   saturday: "土曜日"
 
 _widgets:
+  nowPlaying: "みんなが今聴いてる曲"
   profile: "プロフィール"
   instanceInfo: "サーバー情報"
   neosUserCount: "Resoniteのユーザ数"

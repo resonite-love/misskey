@@ -38,6 +38,23 @@ SPDX-License-Identifier: AGPL-3.0-only
 			</MkTextarea>
 		</SearchMarker>
 
+		<SearchMarker :keywords="['music', 'lastfm', 'now playing']">
+			<MkFolder>
+				<template #icon><i class="ti ti-music"></i></template>
+				<template #label><SearchLabel>{{ i18n.ts._nowPlaying.title }}</SearchLabel></template>
+				<div class="_gaps_m">
+					<MkInput v-model="profile.lastFmUsername" manualSave :max="50">
+						<template #label>{{ i18n.ts._nowPlaying.lastFmUsername }}</template>
+						<template #caption>{{ i18n.ts._nowPlaying.usernameDescription }}</template>
+					</MkInput>
+					<MkSwitch v-model="profile.showNowPlaying" :disabled="!profile.lastFmUsername">
+						{{ i18n.ts._nowPlaying.share }}
+						<template #caption>{{ i18n.ts._nowPlaying.shareDescription }}</template>
+					</MkSwitch>
+				</div>
+			</MkFolder>
+		</SearchMarker>
+
 		<SearchMarker :keywords="['location', 'locale']">
 			<MkInput v-model="profile.location" manualSave>
 				<template #label><SearchLabel>{{ i18n.ts.location }}</SearchLabel></template>
@@ -203,6 +220,12 @@ const profile = reactive({
 	lang: assertVaildLang($i.lang) ? $i.lang : null,
 	isBot: $i.isBot ?? false,
 	isCat: $i.isCat ?? false,
+	lastFmUsername: $i.lastFmUsername ?? '',
+	showNowPlaying: $i.showNowPlaying ?? false,
+});
+
+watch(() => profile.lastFmUsername, username => {
+	if (!username) profile.showNowPlaying = false;
 });
 
 watch(() => profile, () => {
@@ -253,6 +276,8 @@ function save() {
 		lang: profile.lang || null,
 		isBot: !!profile.isBot,
 		isCat: !!profile.isCat,
+		lastFmUsername: profile.lastFmUsername.trim() || null,
+		showNowPlaying: !!profile.lastFmUsername.trim() && profile.showNowPlaying,
 	}, undefined, {
 		'0b3f9f6a-2f4d-4b1f-9fb4-49d3a2fd7191': {
 			title: i18n.ts.yourNameContainsProhibitedWords,

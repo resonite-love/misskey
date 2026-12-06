@@ -110,6 +110,7 @@ export const paramDef = {
 			},
 		},
 		deeplAuthKey: { type: 'string', nullable: true },
+		lastFmApiKey: { type: 'string', nullable: true, maxLength: 128 },
 		deeplIsPro: { type: 'boolean' },
 		enableEmail: { type: 'boolean' },
 		email: { type: 'string', nullable: true },
@@ -599,6 +600,10 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				}
 			}
 
+			if (ps.lastFmApiKey !== undefined) {
+				set.lastFmApiKey = ps.lastFmApiKey?.trim() || null;
+			}
+
 			if (ps.deeplIsPro !== undefined) {
 				set.deeplIsPro = ps.deeplIsPro;
 			}
@@ -804,8 +809,8 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 			const after = await this.metaService.fetch(true);
 
 			this.moderationLogService.log(me, 'updateServerSettings', {
-				before,
-				after,
+				before: { ...before, lastFmApiKey: before.lastFmApiKey ? '[REDACTED]' : null },
+				after: { ...after, lastFmApiKey: after.lastFmApiKey ? '[REDACTED]' : null },
 			});
 		});
 	}

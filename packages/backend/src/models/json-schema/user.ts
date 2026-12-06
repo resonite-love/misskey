@@ -111,6 +111,10 @@ export const packedUserLiteSchema = {
 			type: 'boolean',
 			nullable: false, optional: true,
 		},
+		hasMusicStatus: {
+			type: 'boolean',
+			nullable: false, optional: true,
+		},
 		isCat: {
 			type: 'boolean',
 			nullable: false, optional: true,
@@ -527,6 +531,14 @@ export const packedMeDetailedOnlySchema = {
 		hideOnlineStatus: {
 			type: 'boolean',
 			nullable: false, optional: false,
+		},
+		lastFmUsername: {
+			type: 'string',
+			nullable: true, optional: true,
+		},
+		showNowPlaying: {
+			type: 'boolean',
+			nullable: false, optional: true,
 		},
 		hasUnreadSpecifiedNotes: {
 			type: 'boolean',

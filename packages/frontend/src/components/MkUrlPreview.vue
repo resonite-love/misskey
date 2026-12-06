@@ -4,7 +4,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<MkGridspaceNoteLinkPreview v-if="linkedNote" :url="url"/>
+<MkLastFmTrackCard v-if="lastFmTrack" :url="lastFmTrack.url"/>
+<MkGridspaceNoteLinkPreview v-else-if="linkedNote" :url="url"/>
 <template v-else-if="player.url && playerEnabled">
 	<div
 		:class="$style.player"
@@ -186,6 +187,8 @@ import MkButton from '@/components/MkButton.vue';
 import { transformPlayerUrl } from '@/utility/url-preview.js';
 import { store } from '@/store.js';
 import { prefer } from '@/preferences.js';
+import MkLastFmTrackCard from '@/components/MkLastFmTrackCard.vue';
+import { parseLastFmTrackUrl } from '@/utility/lastfm-track.js';
 
 const props = withDefaults(defineProps<{
 	url: string;
@@ -243,6 +246,7 @@ function openLightbox(src: string, alt?: string, id?: string) {
 
 const requestUrl = new URL(props.url, window.location.href);
 if (!['http:', 'https:'].includes(requestUrl.protocol)) throw new Error('invalid url');
+const lastFmTrack = parseLastFmTrackUrl(props.url);
 
 const catalystImageUrl = requestUrl.hostname === 'citlali.natsuneko.com'
 	&& /^\/r2\/[^/]+\/[^/]+\/(?:tiny|medium|original|blur)\/?$/.test(requestUrl.pathname)
@@ -276,7 +280,7 @@ if (requestUrl.hostname === 'catalyst.natsuneko.com') {
 requestUrl.hash = '';
 
 function fetchPreview() {
-	if (catalystImageUrl) return;
+	if (catalystImageUrl || lastFmTrack) return;
 
 	window.fetch(`/url?url=${encodeURIComponent(requestUrl.href)}&lang=${versatileLang}`)
 		.then(res => {

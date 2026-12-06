@@ -4220,6 +4220,17 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
+     * Get public Last.fm track metadata for a music link card.
+     *
+     * **Credential required**: *No*
+     */
+    request<E extends 'lastfm/track', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
      * No description provided.
      *
      * **Credential required**: *No*
@@ -5325,6 +5336,17 @@ declare module '../api.js' {
     ): Promise<SwitchCaseResponseType<E, P>>;
 
     /**
+     * List currently playing tracks from recently active local users who allow public discovery.
+     *
+     * **Credential required**: *No*
+     */
+    request<E extends 'users/listening', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
      * Create a new list of users.
      *
      * **Credential required**: *Yes* / **Permission**: *write:account*
@@ -5462,6 +5484,17 @@ declare module '../api.js' {
      * **Credential required**: *No*
      */
     request<E extends 'users/notes', P extends Endpoints[E]['req']>(
+      endpoint: E,
+      params: P,
+      credential?: string | null,
+    ): Promise<SwitchCaseResponseType<E, P>>;
+
+    /**
+     * Get the current Last.fm track for opted-in local users. Returns null when playback is unavailable.
+     *
+     * **Credential required**: *No*
+     */
+    request<E extends 'users/now-playing', P extends Endpoints[E]['req']>(
       endpoint: E,
       params: P,
       credential?: string | null,

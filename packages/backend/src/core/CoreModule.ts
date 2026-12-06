@@ -40,6 +40,7 @@ import { GridspaceDriveService } from './gridspace/GridspaceDriveService.js';
 import { GridspaceChannelAuthService } from './gridspace/GridspaceChannelAuthService.js';
 import { GridspaceChannelService } from './gridspace/GridspaceChannelService.js';
 import { GridspaceFollowGuardService } from './gridspace/GridspaceFollowGuardService.js';
+import { NowPlayingService } from '@/core/NowPlayingService.js';
 import { FanoutTimelineEndpointService } from '@/core/FanoutTimelineEndpointService.js';
 import { AbuseReportService } from '@/core/AbuseReportService.js';
 import { SystemWebhookEntityService } from '@/core/entities/SystemWebhookEntityService.js';
@@ -401,6 +402,7 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 	GridspaceNoteMenuService,
 		GridspaceNotificationService,
 		GridspaceFollowGuardService,
+		NowPlayingService,
 		VmimiRelayTimelineService,
 		LoggerService,
 		RequestPerformanceService,
@@ -756,6 +758,7 @@ const $ApQuestionService: Provider = { provide: 'ApQuestionService', useExisting
 	GridspaceNoteMenuService,
 		GridspaceNotificationService,
 		GridspaceFollowGuardService,
+		NowPlayingService,
 		VmimiRelayTimelineService,
 		QueueModule,
 		LoggerService,

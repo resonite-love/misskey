@@ -38,7 +38,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 								<MkFollowButton v-if="$i?.id != user.id" v-model:user="user" :inline="true" :transparent="false" :full="true" class="koudoku"/>
 							</div>
 						</div>
-						<MkAvatar class="avatar" :user="user" indicator/>
+						<MkAvatar class="avatar" :user="user" indicator musicStatus/>
 						<div class="title">
 							<MkUserName :user="user" :nowrap="false" class="name"/>
 							<div class="bottom">
@@ -46,6 +46,9 @@ SPDX-License-Identifier: AGPL-3.0-only
 								<span v-if="user.isLocked"><i class="ti ti-lock"></i></span>
 								<span v-if="user.isBot"><i class="ti ti-robot"></i></span>
 							</div>
+						</div>
+						<div v-if="track" :class="$style.nowPlaying">
+							<MkNowPlaying :track="track" detailed/>
 						</div>
 						<div v-if="user.followedMessage != null" class="followedMessage">
 							<MkFukidashi class="fukidashi" :tail="narrow ? 'none' : 'left'" negativeMargin>
@@ -174,6 +177,8 @@ import { defineAsyncComponent, computed, onMounted, onUnmounted, onActivated, on
 import * as Misskey from 'misskey-js';
 import { getScrollContainer } from '@@/js/scroll.js';
 import MkNote from '@/components/MkNote.vue';
+import MkNowPlaying from '@/components/MkNowPlaying.vue';
+import { useNowPlaying } from '@/composables/use-now-playing.js';
 import MkFollowButton from '@/components/MkFollowButton.vue';
 import MkAccountMoved from '@/components/MkAccountMoved.vue';
 import MkFukidashi from '@/components/MkFukidashi.vue';
@@ -237,6 +242,7 @@ const emit = defineEmits<{
 const router = useRouter();
 
 const user = ref(props.user);
+const track = useNowPlaying(() => user.value);
 const narrow = ref<null | boolean>(null);
 const rootEl = useTemplateRef('rootEl');
 const bannerEl = useTemplateRef('bannerEl');
@@ -862,6 +868,16 @@ onDeactivated(disposeBannerParallaxResizeObserver);
 	display: block;
 	margin-top: 4px;
 	font-size: 0.85em;
+}
+
+.nowPlaying {
+	margin: 16px 24px 0 154px;
+}
+
+@container (max-width: 500px) {
+	.nowPlaying {
+		margin: 16px 16px 0;
+	}
 }
 
 .tl {

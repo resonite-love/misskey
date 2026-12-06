@@ -38,6 +38,7 @@ type SentryBackendConfig = {
 type Source = {
 	multiNote?: { enabled?: boolean };
 	gridspace?: GridspaceConfigSource;
+	lastFmApiKey?: string;
 	url?: string;
 	port?: number;
 	socket?: string;
@@ -138,6 +139,7 @@ type Source = {
 export type Config = {
 	multiNote?: { enabled?: boolean };
 	gridspace?: GridspaceConfigSource;
+	lastFmApiKey?: string;
 	url: string;
 	port: number;
 	socket: string | undefined;
@@ -322,6 +324,7 @@ export function loadConfig(): Config {
 		authUrl: `${scheme}://${host}/auth`,
 		driveUrl: `${scheme}://${host}/files`,
 		db: { ...config.db, db: dbDb, user: dbUser, pass: dbPass },
+		lastFmApiKey: config.lastFmApiKey ?? process.env.MISSKEY_LASTFM_API_KEY,
 		dbReplications: config.dbReplications,
 		dbSlaves: config.dbSlaves,
 		fulltextSearch: config.fulltextSearch,

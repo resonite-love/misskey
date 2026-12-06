@@ -453,6 +453,10 @@ proxyBypassHosts:
 # Upload or download file size limits (bytes)
 #maxFileSize: 262144000
 
+# Last.fm API key for the optional now-playing status (server-side only).
+# Alternatively, set MISSKEY_LASTFM_API_KEY. The key owner needs Last.fm Pro.
+#lastFmApiKey: your-api-key
+
 # PID File of master process
 #pidFile: /tmp/misskey.pid
 

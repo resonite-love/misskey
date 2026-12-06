@@ -5,7 +5,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 <template>
 <header :class="$style.header">
-	<MkAvatar :class="$style.avatar" :user="user" indicator link :preview="preview"/>
+	<MkAvatar :class="$style.avatar" :user="user" indicator link :preview="preview" musicStatus/>
 	<div :class="$style.body">
 		<div><MkA v-user-preview="preview ? user.id : account" :class="$style.name" :to="userPage(user)"><MkUserName :nowrap="false" :user="user"/></MkA><span v-if="user.isBot" :class="$style.bot">bot</span><span :class="$style.visibility"><i v-if="visibility === 'home'" class="ti ti-home" :title="i18n.ts._visibility.home"></i><i v-else-if="visibility === 'followers'" class="ti ti-lock" :title="i18n.ts._visibility.followers"></i><i v-else-if="visibility === 'specified'" class="ti ti-mail" :title="i18n.ts._visibility.specified"></i><i v-if="localOnly" class="ti ti-rocket-off" :title="i18n.ts._visibility.disableFederation"></i><span v-else-if="noRelay" :title="i18n.ts._visibility.noRelay" role="img" :aria-label="i18n.ts._visibility.noRelay"><i class="ti ti-route-off" aria-hidden="true"></i></span></span></div>
 		<div :class="$style.account"><MkAcct :user="user"/><img v-for="(role, i) in user.badgeRoles" :key="i" v-tooltip="role.name" :class="$style.badge" :src="role.iconUrl!" alt=""/></div>

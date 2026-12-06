@@ -10,7 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <div v-else-if="!muted" :class="[$style.root, { [$style.children]: depth > 1 }]">
 	<div :class="$style.main">
 		<div v-if="note.channel" :class="$style.colorBar" :style="{ background: note.channel.color }"></div>
-		<MkAvatar :class="$style.avatar" :user="note.user" link preview/>
+		<MkAvatar :class="$style.avatar" :user="note.user" link preview musicStatus/>
 		<div :class="$style.body">
 			<MkNoteHeader :class="$style.header" :note="note" :mini="true"/>
 			<MkNotePlacements v-if="!note.isHidden && note.multiNoteKind" :placements="note.channelPlacements" :unavailable="note.channelPlacementsUnavailable" :includeDefault="note.includeDefault"/>

@@ -374,6 +374,9 @@ export class MiMeta {
 	})
 	public deeplAuthKey: string | null;
 
+	@Column('varchar', { length: 128, nullable: true })
+	public lastFmApiKey: string | null;
+
 	@Column('boolean', {
 		default: false,
 	})

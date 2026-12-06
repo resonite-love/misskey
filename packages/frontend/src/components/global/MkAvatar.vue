@@ -7,6 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <component :is="link ? MkA : 'span'" v-user-preview="preview ? user.id : undefined" v-bind="bound" class="_noSelect" :class="[$style.root, { [$style.animation]: animation, [$style.cat]: user.isCat, [$style.square]: squareAvatars }]" :style="{ color }" :title="acct(user)" @click="onClick">
 	<MkImgWithBlurhash v-if="prefer.s.enableHighQualityImagePlaceholders" :class="$style.inner" :src="url" :hash="user.avatarBlurhash" :cover="true" :onlyAvgColor="true"/>
 	<img v-else :class="$style.inner" :src="url" alt="" decoding="async" style="pointer-events: none;"/>
+	<span v-if="nowPlaying || track" :class="$style.musicRing" aria-hidden="true"></span>
 	<MkUserOnlineIndicator v-if="indicator" :class="$style.indicator" :user="user"/>
 	<div v-if="user.isCat" :class="[$style.ears]">
 		<div :class="$style.earLeft">
@@ -52,6 +53,7 @@ import { getStaticImageUrl } from '@/utility/media-proxy.js';
 import { acct, userPage } from '@@/js/user.js';
 import MkUserOnlineIndicator from '@/components/MkUserOnlineIndicator.vue';
 import { prefer } from '@/preferences.js';
+import { useNowPlaying } from '@/composables/use-now-playing.js';
 
 const animation = ref(prefer.s.animation);
 const squareAvatars = ref(prefer.s.squareAvatars);
@@ -65,6 +67,8 @@ const props = withDefaults(defineProps<{
 	link?: boolean;
 	preview?: boolean;
 	indicator?: boolean;
+	musicStatus?: boolean;
+	nowPlaying?: boolean;
 	decorations?: DecorationEditorDecoration[];
 	forceShowDecoration?: boolean;
 }>(), {
@@ -72,6 +76,8 @@ const props = withDefaults(defineProps<{
 	link: false,
 	preview: false,
 	indicator: false,
+	musicStatus: false,
+	nowPlaying: false,
 	decorations: undefined,
 	forceShowDecoration: false,
 });
@@ -81,6 +87,7 @@ const emit = defineEmits<{
 }>();
 
 const showDecoration = props.forceShowDecoration || prefer.s.showAvatarDecorations;
+const track = useNowPlaying(() => props.musicStatus ? props.user : null);
 
 const bound = computed(() => props.link
 	? { to: userPage(props.user), target: props.target }
@@ -190,6 +197,16 @@ watch(() => props.user.avatarBlurhash, () => {
 	left: 0;
 	width: 20%;
 	height: 20%;
+}
+
+.musicRing {
+	position: absolute;
+	inset: -4px;
+	z-index: 0;
+	border: 1.5px solid color(from var(--MI_THEME-accent) srgb r g b / 0.75);
+	border-radius: inherit;
+	box-shadow: 0 0 0 2px var(--MI_THEME-panel) inset;
+	pointer-events: none;
 }
 
 .square {

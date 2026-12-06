@@ -7,6 +7,88 @@ export interface Locale extends ILocale {
      * 日本語
      */
     "_lang_": string;
+    "_nowPlaying": {
+        /**
+         * 「{title}」をノートで共有
+         */
+        "shareTrack": ParameterizedString<"title">;
+        /**
+         * Last.fm
+         */
+        "lastFm": string;
+        /**
+         * 「{title}」をLast.fmで開く
+         */
+        "openTrack": ParameterizedString<"title">;
+        /**
+         * Last.fm（再生中の曲）
+         */
+        "lastFmIntegration": string;
+        /**
+         * Last.fm APIキー
+         */
+        "apiKey": string;
+        /**
+         * APIキーの利用にはLast.fm Proが必要です。保存後すぐに反映します。保存済みのキーは表示しません。設定ファイルのキーより優先し、削除すると設定ファイルの値に戻ります。
+         */
+        "apiKeyDescription": string;
+        /**
+         * APIキーは設定済みです
+         */
+        "keyConfigured": string;
+        /**
+         * APIキーは未設定です
+         */
+        "keyNotConfigured": string;
+        /**
+         * 保存したAPIキーを削除
+         */
+        "clearApiKey": string;
+        /**
+         * ユーザー名の右に再生中の曲を表示する
+         */
+        "showInNoteHeader": string;
+        /**
+         * オフにすると曲名の代わりにユーザーIDを表示します。アイコンの輪、プロフィール、ウィジェットの表示は変わりません。
+         */
+        "showInNoteHeaderDescription": string;
+        /**
+         * 今、曲を公開している人はいません
+         */
+        "nobodyPlaying": string;
+        /**
+         * 曲を取得できませんでした
+         */
+        "fetchFailed": string;
+        /**
+         * 再生中の曲
+         */
+        "title": string;
+        /**
+         * 再生中
+         */
+        "playing": string;
+        /**
+         * 再生中: {title} / {artist}（曲のページを開く）
+         */
+        "trackLabel": ParameterizedString<"title" | "artist">;
+        /**
+         * Last.fmのユーザー名
+         */
+        "lastFmUsername": string;
+        /**
+         * 再生情報を取得するLast.fmのユーザー名を入力します。空欄にすると連携を解除します。
+         */
+        "usernameDescription": string;
+        /**
+         * 再生中の曲を公開する
+         */
+        "share": string;
+        /**
+         * Last.fmで公開されている再生情報を、このサーバーのタイムライン、プロフィール、ウィジェットに表示します。再生中でないときや取得できないときは表示しません。
+         */
+        "shareDescription": string;
+    };
     /**
      * ノートでつながるネットワーク
      */
@@ -10151,6 +10233,10 @@ export interface Locale extends ILocale {
         "saturday": string;
     };
     "_widgets": {
+        /**
+         * みんなが今聴いてる曲
+         */
+        "nowPlaying": string;
         /**
          * プロフィール
          */

@@ -4,15 +4,16 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<header :class="$style.root">
+<header :class="[$style.root, { [$style.withMusic]: track }]">
 	<div v-if="mock" :class="$style.name">
 		<MkUserName :user="note.user"/>
 	</div>
-	<MkA v-else v-user-preview="userPreview ?? note.user.id" :class="$style.name" :to="userPage(note.user)">
+	<MkA v-else v-user-preview="userPreview ?? note.user.id" :class="$style.name" :to="userPage(note.user)" @keydown.tab.stop>
 		<MkUserName :user="note.user"/>
 	</MkA>
 	<div v-if="note.user.isBot" :class="$style.isBot">bot</div>
-	<div :class="$style.username"><MkAcct :user="note.user"/></div>
+	<MkNowPlaying v-if="track" :class="$style.music" :track="track"/>
+	<div v-else :class="$style.username"><MkAcct :user="note.user"/></div>
 	<div v-if="note.user.badgeRoles" :class="$style.badgeRoles">
 		<img v-for="(role, i) in note.user.badgeRoles" :key="i" v-tooltip="role.name" :class="$style.badgeRole" :src="role.iconUrl!"/>
 	</div>
@@ -45,10 +46,13 @@ import { i18n } from '@/i18n.js';
 import { notePage } from '@@/js/note.js';
 import { userPage } from '@@/js/user.js';
 import { DI } from '@/di.js';
+import MkNowPlaying from '@/components/MkNowPlaying.vue';
+import { useNowPlaying } from '@/composables/use-now-playing.js';
+import { prefer } from '@/preferences.js';
 
-defineProps<{
+const props = defineProps<{
 	note: Pick<Misskey.entities.Note, 'id' | 'createdAt' | 'visibility' | 'localOnly' | 'noRelay'> & {
-		user: Pick<Misskey.entities.UserLite, 'name' | 'username' | 'host'> & Partial<Pick<Misskey.entities.UserLite, 'id' | 'emojis' | 'isBot' | 'badgeRoles'>>;
+		user: Pick<Misskey.entities.UserLite, 'name' | 'username' | 'host'> & Partial<Pick<Misskey.entities.UserLite, 'id' | 'emojis' | 'isBot' | 'badgeRoles' | 'hasMusicStatus'>>;
 		channel?: { name: string } | null;
 	};
 	noteUrl?: string;
@@ -57,6 +61,7 @@ defineProps<{
 }>();
 
 const mock = inject(DI.mock, false);
+const track = useNowPlaying(() => mock || !prefer.r.showMusicStatusInNoteHeader.value ? null : props.note.user);
 </script>
 
 <style lang="scss" module>
@@ -90,6 +95,18 @@ const mock = inject(DI.mock, false);
 	font-size: 80%;
 	border: solid 0.5px var(--MI_THEME-divider);
 	border-radius: 3px;
+}
+
+.withMusic > .name {
+	min-width: min(4em, 25%);
+	max-width: 35%;
+}
+
+.music {
+	flex: 1 1 0;
+	min-width: 0;
+	max-width: max-content;
+	margin-right: 0.5em;
 }
 
 .username {

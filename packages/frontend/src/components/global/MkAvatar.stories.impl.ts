@@ -71,6 +71,16 @@ export const ProfilePageCat = {
 	},
 } satisfies StoryObj<typeof MkAvatar>;
 
+export const NowPlaying = {
+	...ProfilePage,
+	args: { ...ProfilePage.args, nowPlaying: true },
+} satisfies StoryObj<typeof MkAvatar>;
+
+export const NowPlayingCat = {
+	...ProfilePageCat,
+	args: { ...ProfilePageCat.args, nowPlaying: true },
+} satisfies StoryObj<typeof MkAvatar>;
+
 export const ReactionCat = {
 	...common,
 	args: {
