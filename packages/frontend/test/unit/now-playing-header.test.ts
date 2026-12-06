@@ -15,7 +15,7 @@ vi.mock('@/os.js', () => ({ popup: vi.fn(() => ({ dispose: vi.fn() })) }));
 
 vi.mock('@/preferences.js', async () => {
 	const { ref } = await import('vue');
-	return { prefer: { r: { showMusicStatusInNoteHeader: ref(true) } } };
+	return { prefer: { r: { showMusicStatusInNoteHeader: ref(true), musicStatusIconOnly: ref(false) } } };
 });
 vi.mock('@/composables/use-now-playing.js', async () => {
 	const { computed } = await import('vue');
@@ -27,6 +27,7 @@ describe('music in the note header', () => {
 	afterEach(() => view?.unmount());
 	test('keeps the name/time and replaces only the ID, then restores it immediately when disabled', async () => {
 		prefer.r.showMusicStatusInNoteHeader.value = true;
+		prefer.r.musicStatusIconOnly.value = false;
 		view = render(MkNoteHeader, {
 			props: { note: { id: 'note', createdAt: '2026-12-06T00:00:00Z', visibility: 'public', user: { id: 'alice', name: 'Display name', username: 'alice', host: null } } as entities.Note },
 			global: {
@@ -36,7 +37,7 @@ describe('music in the note header', () => {
 					MkUserName: { template: '<span>Display name</span>' },
 					MkAcct: { template: '<span>@alice</span>' },
 					MkTime: { template: '<span>1m</span>' },
-					MkNowPlaying: { template: '<span>Current song</span>' },
+					MkNowPlaying: { props: ['iconOnly'], template: '<span v-if="iconOnly" data-music-icon>♪</span><span v-else>Current song</span>' },
 				},
 			},
 		});
@@ -44,9 +45,16 @@ describe('music in the note header', () => {
 		expect(view.queryByText('Current song')).not.toBeNull();
 		expect(view.queryByText('@alice')).toBeNull();
 		expect(view.queryByText('1m')).not.toBeNull();
+		prefer.r.musicStatusIconOnly.value = true;
+		await nextTick();
+		expect(view.queryByText('Current song')).toBeNull();
+		expect(view.container.querySelector('[data-music-icon]')).not.toBeNull();
+		expect(view.queryByText('@alice')).toBeNull();
+		expect(view.queryByText('Display name')).not.toBeNull();
 		prefer.r.showMusicStatusInNoteHeader.value = false;
 		await nextTick();
 		expect(view.queryByText('Current song')).toBeNull();
+		expect(view.container.querySelector('[data-music-icon]')).toBeNull();
 		expect(view.queryByText('@alice')).not.toBeNull();
 		expect(view.queryByText('Display name')).not.toBeNull();
 	});

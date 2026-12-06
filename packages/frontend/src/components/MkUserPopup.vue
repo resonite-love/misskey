@@ -23,11 +23,14 @@ SPDX-License-Identifier: AGPL-3.0-only
 				</g>
 			</svg>
 			<MkA :to="userPage(user)">
-				<MkAvatar :class="$style.avatar" :user="user" indicator/>
+				<MkAvatar :class="$style.avatar" :user="user" indicator :nowPlaying="!!track"/>
 			</MkA>
 			<div :class="$style.title">
 				<MkA :class="$style.name" :to="userPage(user)"><MkUserName :user="user" :nowrap="false"/></MkA>
 				<div :class="$style.username"><MkAcct :user="user"/></div>
+			</div>
+			<div v-if="track" :class="$style.nowPlaying">
+				<MkNowPlaying :track="track" detailed/>
 			</div>
 			<div :class="$style.description">
 				<Mfm v-if="user.description" :class="$style.mfm" :text="user.description" :author="user"/>
@@ -71,6 +74,8 @@ import { prefer } from '@/preferences.js';
 import { $i } from '@/i.js';
 import { isFollowingVisibleForMe, isFollowersVisibleForMe } from '@/utility/isFfVisibleForMe.js';
 import { getStaticImageUrl } from '@/utility/media-proxy.js';
+import MkNowPlaying from '@/components/MkNowPlaying.vue';
+import { useNowPlaying } from '@/composables/use-now-playing.js';
 
 const props = defineProps<{
 	showing: boolean;
@@ -86,6 +91,7 @@ const emit = defineEmits<{
 
 const zIndex = os.claimZIndex('middle');
 const user = ref<Misskey.entities.UserDetailed | null>(null);
+const track = useNowPlaying(() => props.showing && prefer.r.showMusicStatusInUserPreview.value ? user.value : null);
 const top = ref(0);
 const left = ref(0);
 const error = ref(false);
@@ -212,6 +218,11 @@ onMounted(() => {
 	text-align: center;
 	border-top: solid 1px var(--MI_THEME-divider);
 	border-bottom: solid 1px var(--MI_THEME-divider);
+}
+
+.nowPlaying {
+	container-type: inline-size;
+	margin: 0 16px 16px;
 }
 
 .mfm {

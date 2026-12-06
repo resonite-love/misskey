@@ -31,6 +31,11 @@ export const Profile = {
 	args: { ...Default.args, detailed: true },
 } satisfies StoryObj<typeof MkNowPlaying>;
 
+export const IconOnly = {
+	...Default,
+	args: { ...Default.args, iconOnly: true },
+} satisfies StoryObj<typeof MkNowPlaying>;
+
 export const ProfileWithCover = {
 	...Profile,
 	args: {

@@ -24,6 +24,19 @@ describe('music details', () => {
 	let view: RenderResult | undefined;
 	afterEach(() => { view?.unmount(); vi.useRealTimers(); vi.clearAllMocks(); });
 
+	test('icon-only mode hides visible song text but retains accessible details and the hover popup', async () => {
+		vi.useFakeTimers();
+		view = render(MkNowPlaying, { props: { track, iconOnly: true } });
+		await nextTick();
+		const link = view.getByRole('link', { name: `${track.title} / ${track.artist}` });
+		expect(link.textContent).not.toContain(track.title);
+		expect(link.querySelector('.ti-music')).not.toBeNull();
+		await fireEvent.mouseOver(link);
+		await vi.advanceTimersByTimeAsync(300);
+		expect(os.popup).toHaveBeenCalledTimes(1);
+		expect(vi.mocked(os.popup).mock.calls[0][1]).toMatchObject({ track });
+	});
+
 	test('shows details after hovering and closes on leave or track replacement', async () => {
 		vi.useFakeTimers();
 		view = render(MkNowPlaying, { props: { track } });

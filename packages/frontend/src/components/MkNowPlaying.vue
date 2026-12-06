@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <a
 	ref="anchor"
 	:href="safeUrl"
-	:class="[$style.root, { [$style.detailed]: detailed }]"
+	:class="[$style.root, { [$style.detailed]: detailed, [$style.iconOnly]: iconOnly && !detailed }]"
 	:title="detailed ? `${track.title} / ${track.artist}` : undefined"
 	:aria-label="i18n.tsx._nowPlaying.trackLabel({ title: track.title, artist: track.artist })"
 	:aria-describedby="tooltipVisible ? tooltipId : undefined"
@@ -26,7 +26,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<span :class="$style.title">{{ track.title }}</span>
 		<span :class="$style.artist">{{ track.artist }}</span>
 	</span>
-	<span v-else :class="$style.inlineTitle">{{ track.title }}</span>
+	<span v-else-if="!iconOnly" :class="$style.inlineTitle">{{ track.title }}</span>
 	<i v-if="detailed" class="ti ti-external-link" :class="$style.external" aria-hidden="true"></i>
 </a>
 </template>
@@ -43,6 +43,7 @@ import * as os from '@/os.js';
 const props = defineProps<{
 	track: NowPlayingTrack;
 	detailed?: boolean;
+	iconOnly?: boolean;
 }>();
 
 const anchor = useTemplateRef('anchor');
@@ -120,6 +121,10 @@ const safeUrl = computed(() => {
 }
 
 .icon, .external {
+	flex-shrink: 0;
+}
+
+.iconOnly {
 	flex-shrink: 0;
 }
 

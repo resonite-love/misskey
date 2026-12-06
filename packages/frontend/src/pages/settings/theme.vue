@@ -193,10 +193,26 @@ SPDX-License-Identifier: AGPL-3.0-only
 		</SearchMarker>
 
 		<SearchMarker :keywords="['music', 'nowPlaying', 'status']">
-			<MkSwitch v-model="showMusicStatusInNoteHeader">
-				<template #label><SearchLabel>{{ i18n.ts._nowPlaying.showInNoteHeader }}</SearchLabel></template>
-				<template #caption>{{ i18n.ts._nowPlaying.showInNoteHeaderDescription }}</template>
-			</MkSwitch>
+			<FormSection>
+				<template #label><SearchLabel>{{ i18n.ts._nowPlaying.title }}</SearchLabel></template>
+				<div class="_gaps_m">
+					<MkSelect v-model="musicStatusDisplay">
+						<template #label>{{ i18n.ts._nowPlaying.noteHeaderDisplay }}</template>
+						<option value="full">{{ i18n.ts._nowPlaying.displayFull }}</option>
+						<option value="icon">{{ i18n.ts._nowPlaying.displayIcon }}</option>
+						<option value="none">{{ i18n.ts._nowPlaying.displayNone }}</option>
+						<template #caption>{{ i18n.ts._nowPlaying.showInNoteHeaderDescription }}</template>
+					</MkSelect>
+					<MkSwitch v-model="showMusicStatusRing">
+						<template #label>{{ i18n.ts._nowPlaying.showAvatarRing }}</template>
+						<template #caption>{{ i18n.ts._nowPlaying.showAvatarRingDescription }}</template>
+					</MkSwitch>
+					<MkSwitch v-model="showMusicStatusInUserPreview">
+						<template #label>{{ i18n.ts._nowPlaying.showInUserPreview }}</template>
+						<template #caption>{{ i18n.ts._nowPlaying.showInUserPreviewDescription }}</template>
+					</MkSwitch>
+				</div>
+			</FormSection>
 		</SearchMarker>
 
 		<FormSection>
@@ -220,6 +236,7 @@ import { isSafeMode } from '@@/js/config.js';
 import type { Theme } from '@@/js/theme.js';
 import * as os from '@/os.js';
 import MkSwitch from '@/components/MkSwitch.vue';
+import MkSelect from '@/components/MkSelect.vue';
 import FormSection from '@/components/form/section.vue';
 import FormLink from '@/components/form/link.vue';
 import MkFolder from '@/components/MkFolder.vue';
@@ -238,7 +255,20 @@ import { copyToClipboard } from '@/utility/copy-to-clipboard.js';
 
 import { checkDragDataType, getDragData, getPlainDragData, setDragData, setPlainDragData } from '@/drag-and-drop.js';
 
-const showMusicStatusInNoteHeader = prefer.model('showMusicStatusInNoteHeader');
+const musicStatusDisplay = computed<'full' | 'icon' | 'none'>({
+	get: () => !prefer.r.showMusicStatusInNoteHeader.value ? 'none' : prefer.r.musicStatusIconOnly.value ? 'icon' : 'full',
+	set: value => {
+		// Keep the existing off switch authoritative for saved profiles and older clients.
+		if (value === 'none') {
+			prefer.commit('showMusicStatusInNoteHeader', false);
+		} else {
+			prefer.commit('musicStatusIconOnly', value === 'icon');
+			prefer.commit('showMusicStatusInNoteHeader', true);
+		}
+	},
+});
+const showMusicStatusRing = prefer.model('showMusicStatusRing');
+const showMusicStatusInUserPreview = prefer.model('showMusicStatusInUserPreview');
 const installedThemes = prefer.r.themes;
 const builtinThemes = ref<Theme[]>([]);
 getBuiltinThemes().then(themes => {

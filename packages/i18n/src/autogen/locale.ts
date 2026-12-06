@@ -49,9 +49,41 @@ export interface Locale extends ILocale {
          */
         "showInNoteHeader": string;
         /**
-         * オフにすると曲名の代わりにユーザーIDを表示します。アイコンの輪、プロフィール、ウィジェットの表示は変わりません。
+         * 非表示にすると曲名の代わりにユーザーIDを表示します。プロフィールとウィジェットの曲表示は変わりません。
          */
         "showInNoteHeaderDescription": string;
+        /**
+         * 名前横の再生表示
+         */
+        "noteHeaderDisplay": string;
+        /**
+         * 曲名を表示
+         */
+        "displayFull": string;
+        /**
+         * 音符アイコンのみ
+         */
+        "displayIcon": string;
+        /**
+         * 非表示
+         */
+        "displayNone": string;
+        /**
+         * 再生中のユーザーアイコンに輪を表示
+         */
+        "showAvatarRing": string;
+        /**
+         * 名前横の再生表示を「非表示」にすると、輪も表示しません。
+         */
+        "showAvatarRingDescription": string;
+        /**
+         * ユーザープレビューに再生中の曲を表示
+         */
+        "showInUserPreview": string;
+        /**
+         * アイコンやユーザー名にカーソルを合わせたときのカードに表示します。名前横を非表示にしていても表示できます。
+         */
+        "showInUserPreviewDescription": string;
         /**
          * 今、曲を公開している人はいません
          */

@@ -7,7 +7,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 <component :is="link ? MkA : 'span'" v-user-preview="preview ? user.id : undefined" v-bind="bound" class="_noSelect" :class="[$style.root, { [$style.animation]: animation, [$style.cat]: user.isCat, [$style.square]: squareAvatars }]" :style="{ color }" :title="acct(user)" @click="onClick">
 	<MkImgWithBlurhash v-if="prefer.s.enableHighQualityImagePlaceholders" :class="$style.inner" :src="url" :hash="user.avatarBlurhash" :cover="true" :onlyAvgColor="true"/>
 	<img v-else :class="$style.inner" :src="url" alt="" decoding="async" style="pointer-events: none;"/>
-	<span v-if="nowPlaying || track" :class="$style.musicRing" aria-hidden="true"></span>
+	<span v-if="showMusicRing && (nowPlaying || track)" :class="$style.musicRing" aria-hidden="true"></span>
 	<MkUserOnlineIndicator v-if="indicator" :class="$style.indicator" :user="user"/>
 	<div v-if="user.isCat" :class="[$style.ears]">
 		<div :class="$style.earLeft">
@@ -87,7 +87,8 @@ const emit = defineEmits<{
 }>();
 
 const showDecoration = props.forceShowDecoration || prefer.s.showAvatarDecorations;
-const track = useNowPlaying(() => props.musicStatus ? props.user : null);
+const showMusicRing = computed(() => (props.musicStatus || props.nowPlaying) && prefer.r.showMusicStatusInNoteHeader.value && prefer.r.showMusicStatusRing.value);
+const track = useNowPlaying(() => props.musicStatus && showMusicRing.value ? props.user : null);
 
 const bound = computed(() => props.link
 	? { to: userPage(props.user), target: props.target }

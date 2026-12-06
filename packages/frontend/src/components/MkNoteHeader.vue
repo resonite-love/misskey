@@ -4,7 +4,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 -->
 
 <template>
-<header :class="[$style.root, { [$style.withMusic]: track }]">
+<header :class="[$style.root, { [$style.withMusic]: track && !prefer.r.musicStatusIconOnly.value }]">
 	<div v-if="mock" :class="$style.name">
 		<MkUserName :user="note.user"/>
 	</div>
@@ -12,7 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-only
 		<MkUserName :user="note.user"/>
 	</MkA>
 	<div v-if="note.user.isBot" :class="$style.isBot">bot</div>
-	<MkNowPlaying v-if="track" :class="$style.music" :track="track"/>
+	<MkNowPlaying v-if="track" :class="[$style.music, { [$style.musicIconOnly]: prefer.r.musicStatusIconOnly.value }]" :track="track" :iconOnly="prefer.r.musicStatusIconOnly.value"/>
 	<div v-else :class="$style.username"><MkAcct :user="note.user"/></div>
 	<div v-if="note.user.badgeRoles" :class="$style.badgeRoles">
 		<img v-for="(role, i) in note.user.badgeRoles" :key="i" v-tooltip="role.name" :class="$style.badgeRole" :src="role.iconUrl!"/>
@@ -114,6 +114,10 @@ const track = useNowPlaying(() => mock || !prefer.r.showMusicStatusInNoteHeader.
 	margin: 0 .5em 0 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
+}
+
+.musicIconOnly {
+	flex: 0 0 auto;
 }
 
 .noRelay {
