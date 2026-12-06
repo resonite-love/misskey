@@ -20,7 +20,7 @@ function fixture(now: number, policy: { hidden?: number; followers?: number } = 
 		peer: { origin, peerOrigin: 'https://destination.example' },
 		authorizeRead,
 		timelineReferences: { status: vi.fn().mockResolvedValue({ generation: 1 }), currentPosition: vi.fn().mockResolvedValue('0') },
-		peerNotes: vi.fn().mockResolvedValue({ notes: [packed], next: null, head: null, scannedThrough: null, observedAt: new Date(now).toISOString() }),
+		readAuthorizedNotes: vi.fn().mockResolvedValue({ notes: [packed], next: null, head: null, scannedThrough: null, observedAt: new Date(now).toISOString() }),
 		query: vi.fn().mockReturnValue(query),
 		search: { read: vi.fn().mockResolvedValue([note]) },
 		ids: { parse: vi.fn().mockReturnValue({ date: new Date(now - 8000) }) },
@@ -31,6 +31,20 @@ function fixture(now: number, policy: { hidden?: number; followers?: number } = 
 afterEach(() => vi.restoreAllMocks());
 
 describe('private timeline final authorization and leases', () => {
+	test.each([false, true])('reference pages keep sparse progress and reauthorize without fetching bodies; readable=%s', async readable => {
+		const f = fixture(Date.now());
+		const scanned = Array.from({ length: 513 }, (_, i) => ({ id: String(1000 - i), uri: null }));
+		const scan = { select: vi.fn().mockReturnThis(), andWhere: vi.fn().mockReturnThis(), orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(), getMany: vi.fn().mockResolvedValue(scanned) };
+		const query = { select: vi.fn().mockReturnThis(), andWhere: vi.fn().mockReturnThis(), orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis() };
+		Object.assign(f.service, { db: { getRepository: () => ({ createQueryBuilder: () => scan }) }, query: vi.fn().mockReturnValue(query), search: { read: vi.fn().mockResolvedValue(readable ? [f.note] : []) } });
+		const page = await f.service.peerTimeline({ mode: 'home' } as PrivatePeerRequest);
+		expect(query.select).toHaveBeenCalledWith(['note.id', 'note.uri']);
+		expect(query.andWhere).toHaveBeenCalledWith('note.id IN (:...timelineWindow)', { timelineWindow: scanned.slice(0, 512).map(note => note.id) });
+		expect(page.references.map(ref => ref.noteId)).toEqual(readable ? ['note'] : []);
+		expect(typeof page.next === 'object' ? page.next?.noteId : null).toBe(scanned[511].id);
+		expect(f.authorizeRead).toHaveBeenCalledTimes(2);
+	});
+
 	test('revocation after body packing rejects the complete response', async () => {
 		const f = fixture(Date.now());
 		f.authorizeRead.mockResolvedValueOnce({ localUserId: 'viewer', initiator: false }).mockRejectedValueOnce(new GridspaceLinkError('AUTHORIZATION_REVOKED'));
