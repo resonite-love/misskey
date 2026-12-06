@@ -9,7 +9,7 @@ import type { User } from 'misskey-js/entities.js';
 import { misskeyApi } from '@/utility/misskey-api.js';
 import type { NowPlayingTrack } from '@/utility/now-playing.js';
 
-type Entry = { count: number; track: ShallowRef<NowPlayingTrack | null>; checkedAt: number };
+type Entry = { count: number; track: ShallowRef<NowPlayingTrack | null>; checkedAt: number; requestedAt: number };
 const entries = new Map<string, Entry>();
 let interval: number | undefined;
 let debounce: number | undefined;
@@ -19,9 +19,10 @@ async function refresh(): Promise<void> {
 	if (refreshing || window.document.hidden) return;
 	refreshing = true;
 	try {
-		const stale = [...entries].filter(([, entry]) => Date.now() - entry.checkedAt >= 25_000);
+		const stale = [...entries].filter(([, entry]) => Date.now() - entry.requestedAt >= 4000);
 		for (let offset = 0; offset < stale.length; offset += 40) {
 			const batch = stale.slice(offset, offset + 40);
+			for (const [, entry] of batch) entry.requestedAt = Date.now();
 			try {
 				const result = await misskeyApi('users/now-playing', { userIds: batch.map(([id]) => id) }, undefined, AbortSignal.timeout(8000));
 				for (const [id, entry] of batch) {
@@ -47,10 +48,10 @@ function schedule(): void {
 	if (!interval) {
 		interval = window.setInterval(() => {
 			for (const entry of entries.values()) {
-				if (Date.now() - entry.checkedAt > 90_000) entry.track.value = null;
+				if (Date.now() - entry.checkedAt > 15_000) entry.track.value = null;
 			}
 			void refresh();
-		}, 30_000);
+		}, 5000);
 		window.document.addEventListener('visibilitychange', onVisibilityChange);
 	}
 }
@@ -82,7 +83,7 @@ export function useNowPlaying(getUser: () => (Pick<User, 'host'> & Partial<Pick<
 		}, id => {
 			release();
 			if (!id) return;
-			const entry = entries.get(id) ?? { count: 0, track: shallowRef(null), checkedAt: 0 };
+			const entry = entries.get(id) ?? { count: 0, track: shallowRef(null), checkedAt: 0, requestedAt: -Infinity };
 			entry.count++;
 			entries.set(id, entry);
 			activeId.value = id;

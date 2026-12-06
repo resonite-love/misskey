@@ -1,0 +1,16 @@
+name: Last.fm playback rate-limit verification
+date: 2026-12-06
+sources:
+  - https://www.last.fm/api/show/user.getRecentTracks
+  - https://www.last.fm/api/intro
+assumptions:
+  - Last.fm error 29 means rate limiting, even when delivered in an HTTP 200 JSON body.
+  - HTTP 429 is handled independently of the response body's content.
+  - The 60-second cooldown is this application's policy, not a claimed provider reset period.
+  - Responses contain synthetic test tracks and no real users or API keys.
+limitations:
+  - Published mock discovery was skipped because the local Postman CLI is signed out.
+  - One-port routing tests HTTP handling without changing production's fixed provider URL or TLS settings.
+  - This fixture does not establish Last.fm's unpublished numeric request quota.
+run: postman simulation run postman/simulations/lastfm/lastfm.sim.yaml --port 14507 --no-history --output ndjson
+test: LASTFM_SIMULATION_URL=http://127.0.0.1:14507/lastfm/ pnpm --filter backend test --run test/unit/LastfmSimulation.ts

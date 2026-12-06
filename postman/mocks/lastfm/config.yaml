@@ -1,0 +1,12 @@
+version: 1
+id: b4a94749-780f-4a70-bc68-7499d11c27ca
+name: Last.fm playback failure fixture
+slug: lastfm
+protocol: http
+origin: ws.audioscrobbler.com
+port: 4500
+interceptRequests: true
+scenarios:
+  - name: default
+    path: ./default.js
+    default: true

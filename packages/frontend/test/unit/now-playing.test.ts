@@ -45,6 +45,19 @@ afterEach(() => {
 });
 
 describe('shared music status', () => {
+	test('keeps five-second request ticks when a response takes more than one second', async () => {
+		vi.mocked(misskeyApi).mockImplementation(() => new Promise(resolve => {
+			setTimeout(() => resolve([{ userId: 'alice', track }]), 1400);
+		}));
+		const value = mount(shallowRef<User | null>(user()));
+		await vi.advanceTimersByTimeAsync(1500);
+		expect(value()).toEqual(track);
+		expect(misskeyApi).toHaveBeenCalledTimes(1);
+		await vi.advanceTimersByTimeAsync(3500);
+		expect(misskeyApi).toHaveBeenCalledTimes(2);
+		await vi.advanceTimersByTimeAsync(1400);
+	});
+
 	test('batches avatar/header consumers and releases polling on unmount', async () => {
 		const current = shallowRef<User | null>(user());
 		const avatar = mount(current);
@@ -79,16 +92,16 @@ describe('shared music status', () => {
 		await vi.advanceTimersByTimeAsync(100);
 		expect(value()).toEqual(track);
 		vi.mocked(misskeyApi).mockResolvedValueOnce([{ userId: 'alice', track: null }]);
-		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.advanceTimersByTimeAsync(5000);
 		expect(value()).toBeNull();
-		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.advanceTimersByTimeAsync(5000);
 		expect(value()).toEqual(track);
 		vi.mocked(misskeyApi).mockRejectedValueOnce(new Error('offline'));
-		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.advanceTimersByTimeAsync(5000);
 		expect(value()).toBeNull();
 		current.value = user('alice', { hasMusicStatus: false });
 		await nextTick();
-		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.advanceTimersByTimeAsync(5000);
 		expect(misskeyApi).toHaveBeenCalledTimes(4);
 	});
 

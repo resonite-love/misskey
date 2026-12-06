@@ -96,7 +96,7 @@ async function refresh(): Promise<void> {
 	}
 }
 
-useInterval(refresh, 30_000, { immediate: true, afterMounted: true });
+useInterval(refresh, 5000, { immediate: true, afterMounted: true });
 defineExpose<WidgetComponentExpose>({ name, configure, id: props.widget?.id ?? null });
 </script>
 

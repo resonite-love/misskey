@@ -1,0 +1,8 @@
+simulation: lastfm-playback
+routing: path
+mocks:
+  - name: Last.fm playback
+    routeKey: lastfm
+    origin:
+      - ws.audioscrobbler.com
+    path: postman/mocks/lastfm/config.yaml

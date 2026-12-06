@@ -6,10 +6,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import promiseLimit from 'promise-limit';
 import { setTimeout } from 'node:timers/promises';
+import { performance } from 'node:perf_hooks';
+import { channel } from 'node:diagnostics_channel';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { HttpRequestService } from '@/core/HttpRequestService.js';
 import { MetaService } from '@/core/MetaService.js';
+import { StatusError } from '@/misc/status-error.js';
 
 export type NowPlayingTrack = { title: string; artist: string; url: string; album: string | null; imageUrl: string | null };
 
@@ -69,6 +72,7 @@ export class NowPlayingService {
 	private readonly cards = new Map<string, { expires: number; track: NowPlayingTrack | null }>();
 	private readonly cardPending = new Map<string, Promise<NowPlayingTrack | null>>();
 	private readonly limit = promiseLimit<NowPlayingTrack | null>(1);
+	private backoff: { apiKey: string; until: number } | null = null;
 
 	constructor(
 		@Inject(DI.config) private config: Config,
@@ -79,6 +83,7 @@ export class NowPlayingService {
 	public async getTrack(username: string): Promise<NowPlayingTrack | null> {
 		const apiKey = (await this.metaService.fetch()).lastFmApiKey ?? this.config.lastFmApiKey;
 		if (!apiKey) return null;
+		if (this.isBackingOff(apiKey)) return null;
 		const key = `${apiKey}:${username.toLowerCase()}`;
 		const cached = this.cache.get(key);
 		if (cached && cached.expires > Date.now()) return cached.track;
@@ -96,13 +101,14 @@ export class NowPlayingService {
 					method: 'user.getRecentTracks', user: username,
 					api_key: apiKey, format: 'json', limit: '1',
 				}).toString();
-				track = parseNowPlaying(await this.httpRequestService.getJson(url.href));
+				track = parseNowPlaying(await this.request(apiKey, url));
 				if (track?.imageUrl && track.album) this.cacheCard(this.cardKey(apiKey, track.artist, track.title), track);
 			} catch {
 				// Fail closed. Never keep a stale song, or log a URL containing the API key.
 			}
 			if (this.cache.size >= 1000) this.cache.delete(this.cache.keys().next().value!);
-			this.cache.set(key, { expires: Date.now() + 30_000, track });
+			// Expire just before the five-second UI tick, including its initial debounce/HTTP delay.
+			this.cache.set(key, { expires: Date.now() + 4000, track });
 			await setTimeout(250);
 			return track;
 		}).finally(() => { this.pending.delete(key); });
@@ -116,6 +122,7 @@ export class NowPlayingService {
 		const key = this.cardKey(apiKey, artist, title);
 		const cached = this.cards.get(key);
 		if (cached && cached.expires > Date.now()) return cached.track;
+		if (this.isBackingOff(apiKey)) return null;
 		const pending = this.cardPending.get(key);
 		if (pending) return this.withResponseDeadline(pending, 6000);
 		if (this.cardPending.size >= 32) return null;
@@ -126,7 +133,7 @@ export class NowPlayingService {
 			try {
 				const url = new URL('https://ws.audioscrobbler.com/2.0/');
 				url.search = new URLSearchParams({ method: 'track.getInfo', artist, track: title, autocorrect: '1', api_key: apiKey, format: 'json' }).toString();
-				track = parseTrackInfo(await this.httpRequestService.getJson(url.href));
+				track = parseTrackInfo(await this.request(apiKey, url));
 			} catch { /* Keep shared links usable when metadata is unavailable. */ }
 			this.cacheCard(key, track);
 			await setTimeout(250);
@@ -134,6 +141,32 @@ export class NowPlayingService {
 		}).finally(() => { this.cardPending.delete(key); });
 		this.cardPending.set(key, request);
 		return this.withResponseDeadline(request, 6000);
+	}
+
+	private isBackingOff(apiKey: string): boolean {
+		return this.backoff?.apiKey === apiKey && this.backoff.until > Date.now();
+	}
+
+	private async request(apiKey: string, url: URL): Promise<unknown> {
+		// Check again inside the serial queue so already queued calls also respect a new cooldown.
+		if (this.isBackingOff(apiKey)) return null;
+		const started = performance.now();
+		let statusCode = 0;
+		let apiErrorCode = 0;
+		try {
+			const body = await this.httpRequestService.getJson(url.href);
+			statusCode = 200;
+			if (isRecord(body) && Number.isInteger(body.error) && Number(body.error) > 0 && Number(body.error) < 1000) apiErrorCode = Number(body.error);
+			if (apiErrorCode === 29) this.backoff = { apiKey, until: Date.now() + 60_000 };
+			return body;
+		} catch (error) {
+			if (error instanceof StatusError) statusCode = error.statusCode;
+			if (statusCode === 429) this.backoff = { apiKey, until: Date.now() + 60_000 };
+			throw error;
+		} finally {
+			// Only fixed numeric fields cross the optional observability bridge. Never publish the URL, key, user or response.
+			channel('misskey.lastfm.request').publish({ statusCode, apiErrorCode, durationMs: performance.now() - started });
+		}
 	}
 
 	private cardKey(apiKey: string, artist: string, title: string): string {

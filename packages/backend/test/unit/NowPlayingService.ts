@@ -4,6 +4,8 @@
  */
 
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { channel } from 'node:diagnostics_channel';
+import { StatusError } from '@/misc/status-error.js';
 import { NowPlayingService, parseNowPlaying, parseTrackInfo } from '@/core/NowPlayingService.js';
 import type { Config } from '@/config.js';
 import type { HttpRequestService } from '@/core/HttpRequestService.js';
@@ -24,6 +26,48 @@ function service(key: string | undefined = 'test-key') {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('Last.fm now playing', () => {
+	test.each(['http429', 'api29'])('records %s without credentials and pauses queued playback/card calls for a minute', async failure => {
+		vi.useFakeTimers();
+		const { instance, getJson } = service('private-key');
+		const events: unknown[] = [];
+		const listener = (value: unknown) => { events.push(value); };
+		channel('misskey.lastfm.request').subscribe(listener);
+		if (failure === 'http429') getJson.mockRejectedValue(new StatusError('private provider error', 429));
+		else getJson.mockResolvedValue({ error: 29, message: 'private provider error' });
+		try {
+			const queued = Promise.all([instance.getTrack('private-account'), instance.getTrack('second'), instance.getTrackInfo('Artist', 'Song')]);
+			await vi.advanceTimersByTimeAsync(750);
+			expect(await queued).toEqual([null, null, null]);
+			expect(getJson).toHaveBeenCalledTimes(1);
+			expect(events).toEqual([{ statusCode: failure === 'http429' ? 429 : 200, apiErrorCode: failure === 'api29' ? 29 : 0, durationMs: expect.any(Number) }]);
+			expect(JSON.stringify(events)).not.toMatch(/private|https|api_key/);
+			await vi.advanceTimersByTimeAsync(58_000);
+			expect(await instance.getTrack('third')).toBeNull();
+			expect(getJson).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(2000);
+			getJson.mockResolvedValue(response);
+			const recovered = instance.getTrack('private-account');
+			await vi.advanceTimersByTimeAsync(250);
+			expect(await recovered).not.toBeNull();
+			expect(getJson).toHaveBeenCalledTimes(2);
+		} finally { channel('misskey.lastfm.request').unsubscribe(listener); }
+	});
+
+	test('a card metadata rate limit also pauses playback without blocking a newly configured key', async () => {
+		vi.useFakeTimers();
+		const { instance, getJson, fetch } = service('old-key');
+		getJson.mockResolvedValueOnce({ error: 29 });
+		const card = instance.getTrackInfo('Artist', 'Song');
+		await vi.advanceTimersByTimeAsync(250);
+		expect(await card).toBeNull();
+		expect(await instance.getTrack('alice')).toBeNull();
+		expect(getJson).toHaveBeenCalledTimes(1);
+		fetch.mockResolvedValue({ lastFmApiKey: 'new-key' });
+		const playing = instance.getTrack('alice');
+		await vi.advanceTimersByTimeAsync(250);
+		expect(await playing).not.toBeNull();
+		expect(getJson).toHaveBeenCalledTimes(2);
+	});
 	test('reads permanent track metadata without treating it as live playback', () => {
 		const response = { track: { name: 'GO GHOST', artist: { name: 'King Gnu' }, album: { title: 'Go Ghost', image: [{ size: 'large', '#text': 'https://lastfm-img.freetls.fastly.net/cover.png' }] } } };
 		expect(parseTrackInfo(response)).toEqual({ title: 'GO GHOST', artist: 'King Gnu', album: 'Go Ghost', imageUrl: 'https://lastfm-img.freetls.fastly.net/cover.png', url: 'https://www.last.fm/music/King%20Gnu/_/GO%20GHOST' });
@@ -127,7 +171,7 @@ describe('Last.fm now playing', () => {
 		expect(new URL(getJson.mock.calls[1][0]).searchParams.get('api_key')).toBe('config-key');
 	});
 
-	test('coalesces usernames case-insensitively and caches for 30 seconds', async () => {
+	test('coalesces usernames case-insensitively and caches between five-second polls', async () => {
 		vi.useFakeTimers();
 		const { instance, getJson } = service();
 		const requests = Promise.all([instance.getTrack('Alice'), instance.getTrack('alice')]);
@@ -139,7 +183,7 @@ describe('Last.fm now playing', () => {
 		expect(url.origin).toBe('https://ws.audioscrobbler.com');
 		expect(url.searchParams.get('method')).toBe('user.getRecentTracks');
 		getJson.mockResolvedValue({ recenttracks: { track: [] } });
-		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.advanceTimersByTimeAsync(5000);
 		const stopped = instance.getTrack('Alice');
 		await vi.advanceTimersByTimeAsync(250);
 		expect(await stopped).toBeNull();
@@ -151,7 +195,7 @@ describe('Last.fm now playing', () => {
 		const first = instance.getTrack('alice');
 		await vi.advanceTimersByTimeAsync(250);
 		expect(await first).not.toBeNull();
-		await vi.advanceTimersByTimeAsync(30_000);
+		await vi.advanceTimersByTimeAsync(5000);
 		getJson.mockRejectedValue(new Error('upstream unavailable'));
 		const failed = instance.getTrack('alice');
 		await vi.advanceTimersByTimeAsync(250);
