@@ -45,6 +45,28 @@ function fixture(options: { before?: MiNote[]; fresh?: MiNote[]; related?: MiNot
 	return { source, queryFactory, notes, search };
 }
 
+test.each([1, 30, 100])('batch hydration of %s roots rechecks compact fields without rereading roots as nested bodies', async count => {
+	const rows = Array.from({ length: count }, (_, i) => row(`n${i}`));
+	const f = fixture({ before: rows });
+	const before = query(rows); const fresh = query(rows);
+	f.queryFactory.mockReset().mockResolvedValueOnce(before).mockResolvedValueOnce(fresh);
+	const result = await f.source.hydrateQuery(viewer, f.queryFactory, rows.map(note => reference(note.id)));
+	expect(result).toHaveLength(count);
+	expect(fresh.select).toHaveBeenCalledWith(expect.arrayContaining(['note.visibleUserIds', 'note.fileIds', 'user.isSuspended', 'user.makeNotesHiddenBefore']));
+	expect(f.search.noteQuery).not.toHaveBeenCalled();
+});
+
+test.each([false, true])('a requested root nested in another note gets an independent visibility check; revoked=%s', async revoked => {
+	const outer = { ...row('a'), renoteId: 'b' };
+	const f = fixture({ before: [outer, row('b')], fresh: [outer], related: revoked ? [] : [row('b')],
+		packed: [{ ...payload('a'), renoteId: 'b', renote: payload('b') }, payload('b')] });
+	const result = await f.source.hydrateQuery(viewer, f.queryFactory, [reference('b'), reference('a')]);
+	expect(result.map(item => item.payload.id)).toEqual(['a']);
+	expect(result[0].payload.renote?.id ?? null).toBe(revoked ? null : 'b');
+	expect(f.search.noteQuery).toHaveBeenCalledOnce();
+	expect(f.search.noteQuery.mock.results[0].value.andWhere).toHaveBeenCalledWith('note.id IN (:...timelineRelated)', { timelineRelated: ['b'] });
+});
+
 describe('local timeline body authorization', () => {
 	test('single-note hydration selects only authorization fields after packing and skips absent nested targets', async () => {
 		const { source, queryFactory, notes, search } = fixture();

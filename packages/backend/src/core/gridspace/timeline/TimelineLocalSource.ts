@@ -202,7 +202,7 @@ export class TimelineLocalSource {
 	}
 
 	/** Shared packing/revalidation for the other indexed note-list adapters. */
-	public async hydrateQuery(viewer: MiLocalUser, buildQuery: () => Promise<SelectQueryBuilder<MiNote>>, references: TimelineReference[], compact = false): Promise<HydratedTimelineNote[]> {
+	public async hydrateQuery(viewer: MiLocalUser, buildQuery: () => Promise<SelectQueryBuilder<MiNote>>, references: TimelineReference[], compact = true): Promise<HydratedTimelineNote[]> {
 		if (references.length === 0) return [];
 		if (references.length > 100) throw new GridspaceLinkError('INVALID_REQUEST');
 		const requested = [...new Set(references.map(reference => reference.noteId))];
@@ -211,14 +211,18 @@ export class TimelineLocalSource {
 		const versions = new Map(before.map(note => [note.id, bodyVersion(note)]));
 		const payloads = await this.notes.packMany(before, viewer);
 		const packedIds = new Set<string>();
-		const collect = (note: Packed<'Note'>) => {
+		const nestedIds = new Set<string>();
+		const collect = (note: Packed<'Note'>, nested = false) => {
+			if (nested) nestedIds.add(note.id);
 			if (packedIds.has(note.id)) return;
 			packedIds.add(note.id);
-			if (note.reply) collect(note.reply);
-			if (note.renote) collect(note.renote);
+			if (note.reply) collect(note.reply, true);
+			if (note.renote) collect(note.renote, true);
 		};
 		for (const note of payloads) collect(note);
-		const nestedIds = compact ? [...packedIds].filter(id => !requested.includes(id)) : [...packedIds];
+		// Recheck only bodies reached through reply/renote, including roots also
+		// used as nested bodies: list membership and nested visibility can differ.
+		const relatedIds = compact ? [...nestedIds] : [...packedIds];
 		const freshQuery = (await buildQuery()).andWhere('note.id IN (:...timelineIds)', { timelineIds: requested });
 		if (compact) freshQuery.select([
 			'note.id', 'note.uri', 'note.userId', 'note.name', 'note.url', 'note.text', 'note.cw', 'note.fileIds',
@@ -229,7 +233,7 @@ export class TimelineLocalSource {
 		// initial authorization. Nested quotes/replies get independent visibility.
 		const [fresh, related, viewerDeadline] = await Promise.all([
 			freshQuery.getMany(),
-			nestedIds.length ? this.readableQuery(viewer).andWhere('note.id IN (:...timelineRelated)', { timelineRelated: nestedIds }).getMany() : Promise.resolve([]),
+			relatedIds.length ? this.readableQuery(viewer).andWhere('note.id IN (:...timelineRelated)', { timelineRelated: relatedIds }).getMany() : Promise.resolve([]),
 			this.nextViewerPolicyCheck(viewer.id),
 		]);
 		const allowed = new Map(fresh.filter(note => versions.get(note.id) === bodyVersion(note)).map(note => [note.id, note]));

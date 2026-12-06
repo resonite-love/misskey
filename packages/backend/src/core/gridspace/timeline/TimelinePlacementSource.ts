@@ -247,6 +247,9 @@ export class TimelinePlacementSource {
 		const listChanged = input.followed ? await this.followsAny(viewerId, changedChannels, linkedId) : changedChannels.includes(input.channelId!);
 		const changed = updates ? updates.resetRequired || updates.hasMore || listChanged || updates.events.some(event =>
 			event.kind === 'policy' && (!event.affectedUserId || followIds.includes(event.affectedUserId))) : undefined;
+		// A sequence-only probe still checks changes and its enclosing grant, but
+		// cannot return a placement. Avoid planning the full channel union for [].
+		if (input.uris?.length === 0) return { references: [], upper: input.upper ?? null, next: null, sequence, changed };
 		const moderator = !remote && await this.roles.isModerator({ id: viewerId });
 		params.push(moderator, limit + 1);
 		const watched = input.followed ? `WITH watched AS (SELECT cf."followeeId" AS id FROM channel_following cf

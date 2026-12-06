@@ -56,6 +56,24 @@ function fixture(db: DataSource) {
 }
 
 describe('listing authority and body authority', () => {
+	test('sequence-only probes retain change and grant checks without querying placement rows', async () => {
+		const db = mockDeep<DataSource>();
+		const f = fixture(db);
+		const followedLink = { localUserId: 'caller', accessToken: 'test-token', linkId: 'link', generation: 1 };
+		f.placements.resolveActor.mockResolvedValue({ id: 'remoteCaller' } as MiRemoteUser);
+		f.links.authorizePrivate.mockResolvedValue({ initiator: false, peerUserId: 'caller', localUserId: 'linked' } as never);
+		f.changes.changes.mockResolvedValue({ cursor: '12', events: [{ kind: 'policy', affectedUserId: 'linked' }], resetRequired: false, hasMore: false } as never);
+		const input = { actorId: 'caller', followed: true, followedLink, uris: [], limit: 1, after: '10' };
+		expect(await f.source.peerPage(input)).toEqual({ references: [], upper: null, next: null, sequence: '12', changed: true });
+		expect(db.query).not.toHaveBeenCalled();
+		expect(f.changes.changes).toHaveBeenCalledWith('10');
+		expect(f.links.authorizePrivate).toHaveBeenCalledTimes(2);
+		f.links.authorizePrivate.mockResolvedValueOnce({ initiator: false, peerUserId: 'caller', localUserId: 'linked' } as never)
+			.mockRejectedValueOnce(new GridspaceLinkError('AUTHORIZATION_REVOKED'));
+		await expect(f.source.peerPage(input)).rejects.toMatchObject({ code: 'AUTHORIZATION_REVOKED' });
+		expect(db.query).not.toHaveBeenCalled();
+	});
+
 	test.each([30, 50, 100])('loads %s modern placement notes in groups of twenty', async count => {
 		const { source, local, delegated } = fixture(mockDeep<DataSource>());
 		local.hydrateQuery.mockResolvedValue([]);
