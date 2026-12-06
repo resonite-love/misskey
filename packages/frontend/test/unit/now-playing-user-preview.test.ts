@@ -32,9 +32,10 @@ vi.mock('@/composables/use-now-playing.js', async () => {
 	return { useNowPlaying: (getUser: () => unknown) => computed(() => getUser() ? { title: 'Current song', artist: 'Current artist', album: null, imageUrl: null, url: 'https://www.last.fm/music/Artist/_/Song' } : null) };
 });
 
-const user = { id: 'alice', username: 'alice', name: 'Alice', host: 'paired.example', avatarUrl: 'https://example.test/avatar.png', bannerUrl: null,
+const partialUser: Partial<entities.UserDetailed> = { id: 'alice', username: 'alice', name: 'Alice', host: 'paired.example', avatarUrl: 'https://example.test/avatar.png', bannerUrl: null,
 	avatarBlurhash: null, emojis: {}, onlineStatus: 'unknown',
-	avatarDecorations: [], description: 'Profile description', hasMusicStatus: true, notesCount: 1, followingCount: 2, followersCount: 3 } as entities.UserDetailed;
+	avatarDecorations: [], description: 'Profile description', hasMusicStatus: true, notesCount: 1, followingCount: 2, followersCount: 3 };
+const user = partialUser as entities.UserDetailed;
 const global = { directives: { tooltip: {} }, stubs: {
 	MkA: { props: ['to'], template: '<a :href="to"><slot/></a>' }, MkAvatar: true, MkLoading: true,
 	MkUserName: { template: '<span>Alice</span>' }, MkAcct: { template: '<span>@alice</span>' }, Mfm: { props: ['text'], template: '<div>{{ text }}</div>' },
