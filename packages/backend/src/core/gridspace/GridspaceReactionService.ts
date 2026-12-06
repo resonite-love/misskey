@@ -36,6 +36,8 @@ const ownedRows = `SELECT DISTINCT ON (r."userId", r.reaction) r.*, u.uri AS "us
 	INNER JOIN "user" u ON u.id = r."userId"
 	WHERE r."noteId" = $1 AND (($2::boolean AND u.host IS NULL) OR (NOT $2::boolean AND u.host IS DISTINCT FROM $3))
 	ORDER BY r."userId", r.reaction, r.id`;
+const batchOwnedRows = ownedRows.replaceAll('$1', 'batch.id').replaceAll('$2', 'batch.remote');
+type ReactionCount = { reaction: string; count: string; revision: string };
 
 @Injectable()
 export class GridspaceReactionService {
@@ -81,6 +83,54 @@ export class GridspaceReactionService {
 		});
 	}
 
+	private async previewBatch(notes: MiNote[], shared: boolean): Promise<Map<string, ReactionPreview[]>> {
+		const result = new Map<string, ReactionPreview[]>();
+		if (!notes.length) return result;
+		const allRows = `SELECT DISTINCT ON ("userId", reaction) * FROM (
+			SELECT id, "userId", ${normalizedReaction} AS reaction FROM note_reaction WHERE "noteId" = batch.id
+			UNION ALL SELECT id, "userId", ${normalizedReaction} AS reaction FROM extended_note_reaction WHERE "noteId" = batch.id
+		) r ORDER BY "userId", reaction, id`;
+		const rows: { noteId: string; reaction: string; userId: string }[] = await this.db.query(`
+			SELECT batch.id AS "noteId", preview.reaction, preview."userId"
+			FROM ${shared ? 'unnest($1::varchar[], $2::boolean[]) AS batch(id, remote)' : 'unnest($1::varchar[]) AS batch(id)'}
+			CROSS JOIN LATERAL (SELECT r.id, r.reaction, r."userId" FROM (${shared ? batchOwnedRows : allRows}) r ORDER BY r.id DESC LIMIT 20) preview
+			ORDER BY batch.id, preview.id DESC`, shared
+			? [notes.map(note => note.id), notes.map(note => note.userHost !== null), new URL(this.peer!.peerOrigin).host]
+			: [notes.map(note => note.id)]);
+		if (!rows.length) return result;
+		const users = new Map((await this.db.getRepository(MiUser).findBy({ id: In([...new Set(rows.map(row => row.userId))]) })).map(user => [user.id, user]));
+		for (const row of rows) {
+			const user = users.get(row.userId);
+			if (!user) continue;
+			const previews = result.get(row.noteId) ?? [];
+			previews.push({ reaction: canonicalReaction(row.reaction, this.peer!.origin), account: {
+				uri: user.uri ?? `${this.peer!.origin}/users/${user.id}`, username: user.username, name: user.name,
+				host: user.host ?? new URL(this.peer!.origin).host, avatarUrl: (user.avatarId == null ? null : user.avatarUrl) ?? this.users.getIdenticonUrl(user),
+			} });
+			result.set(row.noteId, previews);
+		}
+		return result;
+	}
+
+	/** Keep per-note ownership/deduplication, but pay for only one counts and preview query per page. */
+	private async snapshots(notes: MiNote[], input: ReactionPeerRequest): Promise<ReactionSnapshot[]> {
+		if (!notes.length) return [];
+		if (input.mode !== 'show') return Promise.all(notes.map(note => this.snapshot(note, input)));
+		const rows: (ReactionCount & { noteId: string })[] = await this.db.query(`
+			SELECT batch.id AS "noteId", r.reaction, COUNT(*) AS count, md5(string_agg(r.id, ',' ORDER BY r.id)) AS revision
+			FROM unnest($1::varchar[], $2::boolean[]) AS batch(id, remote)
+			CROSS JOIN LATERAL (${batchOwnedRows}) r
+			GROUP BY batch.id, r.reaction ORDER BY batch.id, r.reaction`,
+		[notes.map(note => note.id), notes.map(note => note.userHost !== null), new URL(this.peer!.peerOrigin).host]);
+		const counts = new Map<string, ReactionCount[]>();
+		for (const { noteId, ...row } of rows) {
+			const values = counts.get(noteId) ?? [];
+			values.push(row); counts.set(noteId, values);
+		}
+		const previews = input.withPreviews ? await this.previewBatch(notes, true) : new Map<string, ReactionPreview[]>();
+		return Promise.all(notes.map(note => this.snapshot(note, input, { counts: counts.get(note.id) ?? [], previews: previews.get(note.id) ?? [] })));
+	}
+
 	private async visible(notes: MiNote[], viewer: { id: string } | null, authenticated = viewer != null): Promise<MiNote[]> {
 		if (!notes.length) return [];
 		// A signed peer can attest a login before its actor has been cached here.
@@ -93,12 +143,12 @@ export class GridspaceReactionService {
 		return notes.filter(note => allowed.has(note.id));
 	}
 
-	private async snapshot(note: MiNote, input: ReactionPeerRequest): Promise<ReactionSnapshot> {
+	private async snapshot(note: MiNote, input: ReactionPeerRequest, prefetched?: { counts: ReactionCount[]; previews: ReactionPreview[] }): Promise<ReactionSnapshot> {
 		const peer = this.peer!;
 		const params = [note.id, note.userHost !== null, new URL(peer.peerOrigin).host];
 		// Reactor pages do not consume counts or emoji metadata.
-		const counts: { reaction: string; count: string; revision: string }[] = input.mode === 'list' ? [] : await this.db.query(
-			`SELECT r.reaction, COUNT(*) AS count, md5(string_agg(r.id, ',' ORDER BY r.id)) AS revision FROM (${ownedRows}) r GROUP BY r.reaction ORDER BY r.reaction`, params);
+		const counts: ReactionCount[] = prefetched?.counts ?? (input.mode === 'list' ? [] : await this.db.query(
+			`SELECT r.reaction, COUNT(*) AS count, md5(string_agg(r.id, ',' ORDER BY r.id)) AS revision FROM (${ownedRows}) r GROUP BY r.reaction ORDER BY r.reaction`, params));
 		const reactions = Object.fromEntries(counts.map(row => [canonicalReaction(row.reaction, peer.origin), Number(row.count)]));
 		const custom = counts.map(row => row.reaction).filter(value => value.startsWith(':')).map(value => value.slice(1, -1));
 		const emojiUrls = custom.length ? await this.emojis.populateEmojis(custom, null) : {};
@@ -111,7 +161,7 @@ export class GridspaceReactionService {
 		const revision = createHash('sha256').update(JSON.stringify(counts)).digest('hex');
 		const reactionVersions = Object.fromEntries(counts.map(row => [canonicalReaction(row.reaction, peer.origin), row.revision]));
 		const result: ReactionSnapshot = { uri: this.uri(note), reactions, reactionEmojis, revision, reactionVersions, reactionAcceptance: note.reactionAcceptance };
-		if (input.withPreviews && input.mode === 'show') result.previews = (await this.previews(note, true)).filter(row => Object.hasOwn(reactions, row.reaction));
+		if (input.withPreviews && input.mode === 'show') result.previews = (prefetched?.previews ?? await this.previews(note, true)).filter(row => Object.hasOwn(reactions, row.reaction));
 		if (input.mode === 'list') {
 			const rows: { id: string; userId: string; userUri: string | null; userHost: string | null; reaction: string; time: string }[] = await this.db.query(`
 				SELECT r.*, ${this.reactionTime} AS time FROM (${ownedRows}) r
@@ -143,7 +193,7 @@ export class GridspaceReactionService {
 		const local = candidates.filter(note => note.userHost === null);
 		const sourceOwned = candidates.filter(note => note.userHost !== null);
 		const visible = [...await this.visible(local, viewer, input.viewerId != null), ...sourceOwned];
-		const packed = await Promise.all(visible.map(note => this.snapshot(note, input)));
+		const packed = await this.snapshots(visible, input);
 		// Policies and blocks may change while counts/users are being collected.
 		const fresh = new Set([...await this.visible(local, viewer, input.viewerId != null), ...sourceOwned].map(note => this.uri(note)));
 		return packed.filter(state => fresh.has(state.uri));
@@ -161,15 +211,23 @@ export class GridspaceReactionService {
 		let remote: ReactionSnapshot[] | null = [];
 		if (shared.length) { try { remote = await this.remote(input); } catch { remote = null; } }
 		const base = await this.extended.show(noteIds, me, new Set(remote === null ? [] : shared.map(note => note.id)));
+		const sharedIds = new Set(shared.map(note => note.id));
+		const ownNotes = notes.filter(note => sharedIds.has(note.id) && remote !== null &&
+			base.some(state => state.noteId === note.id) && (note.userHost === null || remote.some(state => state.uri === this.uri(note))));
+		const [ownSnapshots, localPreviews] = await Promise.all([
+			this.snapshots(ownNotes, input),
+			withPreviews ? this.previewBatch(notes.filter(note => !this.shared(note) && base.some(state => state.noteId === note.id)), false) : Promise.resolve(new Map<string, ReactionPreview[]>()),
+		]);
+		const ownByUri = new Map(ownSnapshots.map(state => [state.uri, state]));
 		const result = [];
 		for (const state of base) {
 			const note = notes.find(item => item.id === state.noteId)!;
-			if (!this.shared(note)) { result.push({ ...state, shared: false, complete: true, reactionPreviews: withPreviews ? (await this.previews(note, false)).map(row => ({ ...row, reaction: localReaction(row.reaction, this.peer!.origin) })) : undefined }); continue; }
+			if (!this.shared(note)) { result.push({ ...state, shared: false, complete: true, reactionPreviews: withPreviews ? (localPreviews.get(note.id) ?? []).map(row => ({ ...row, reaction: localReaction(row.reaction, this.peer!.origin) })) : undefined }); continue; }
 			if (!shared.some(item => item.id === note.id)) continue;
 			if (remote === null) { result.push({ ...state, shared: true, complete: false, reactionPreviews: undefined }); continue; }
 			const other = remote.find(item => item.uri === this.uri(note));
 			if (note.userHost !== null && !other) continue;
-			const own = await this.snapshot(note, input);
+			const own = ownByUri.get(this.uri(note))!;
 			const reactions = { ...own.reactions };
 			for (const [key, count] of Object.entries(other?.reactions ?? {})) reactions[key] = (reactions[key] ?? 0) + count;
 			// Older peers have no per-emoji versions: keep their whole-note fallback.

@@ -61,7 +61,7 @@ describe('paired reaction authorization and failures', () => {
 		const f = fixture();
 		const actor = { id: 'actor', username: 'actor', host: null, name: null, avatarId: 'avatar', avatarUrl: 'https://g.example/avatar.png', uri: null };
 		f.db.getRepository.mockReturnValue({ findBy: async () => [f.note, actor], findOneBy: async () => null } as never);
-		f.db.query.mockResolvedValueOnce([{ reaction: '👍', count: '1', revision: 'a'.repeat(32) }]).mockResolvedValueOnce([{ reaction: '🎉', userId: actor.id }]);
+		f.db.query.mockResolvedValueOnce([{ noteId: f.note.id, reaction: '👍', count: '1', revision: 'a'.repeat(32) }]).mockResolvedValueOnce([{ noteId: f.note.id, reaction: '🎉', userId: actor.id }]);
 		const result = await f.service.peerRead({ mode: 'show', uris: ['https://g.example/notes/note'], withPreviews: true });
 		expect(result[0].previews).toEqual([]);
 		expect(result[0].reactions).toEqual({ '👍': 1 });
@@ -71,7 +71,7 @@ describe('paired reaction authorization and failures', () => {
 		const actor = { id: 'actor', username: 'actor', host: null, name: null, avatarId: 'avatar', avatarUrl: 'https://g.example/avatar.png', uri: null };
 		f.db.getRepository.mockReturnValue({ findBy: async () => [f.note, actor], findOneBy: async () => null } as never);
 		f.search.read.mockResolvedValueOnce([f.note]).mockResolvedValueOnce([]);
-		f.db.query.mockResolvedValueOnce([{ reaction: '👍', count: '1', revision: 'a'.repeat(32) }]).mockResolvedValueOnce([{ reaction: '👍', userId: actor.id }]);
+		f.db.query.mockResolvedValueOnce([{ noteId: f.note.id, reaction: '👍', count: '1', revision: 'a'.repeat(32) }]).mockResolvedValueOnce([{ noteId: f.note.id, reaction: '👍', userId: actor.id }]);
 		expect(await f.service.peerRead({ mode: 'show', uris: ['https://g.example/notes/note'], withPreviews: true })).toEqual([]);
 	});
 	test('returns an explicitly incomplete local snapshot on peer failure', async () => {
@@ -112,7 +112,7 @@ describe('paired reaction authorization and failures', () => {
 	test('returns cached contributions only to their original signed source without needing replicated follower edges', async () => {
 		const f = fixture(true); f.note.visibility = 'followers';
 		f.search.read.mockResolvedValue([]);
-		f.db.query.mockResolvedValue([{ reaction: '👍', count: '1', revision: 'revision' }]);
+		f.db.query.mockResolvedValue([{ noteId: f.note.id, reaction: '👍', count: '1', revision: 'revision' }]);
 		const result = await f.service.peerRead({ mode: 'show', uris: [f.note.uri!], viewerId: 'sourcefollower' });
 		expect(result[0].reactions).toEqual({ '👍': 1 });
 		expect(f.search.noteQuery).not.toHaveBeenCalled();
@@ -122,14 +122,14 @@ describe('paired reaction authorization and failures', () => {
 	test('skips duplicate base counts and versions each emoji independently, including equal-count membership changes', async () => {
 		const f = fixture(); vi.mocked(requestGridspacePeer).mockResolvedValue([]);
 		f.db.query.mockResolvedValue([
-			{ reaction: '👍', count: '1', revision: 'a'.repeat(32) },
-			{ reaction: '🎉', count: '1', revision: 'b'.repeat(32) },
+			{ noteId: f.note.id, reaction: '👍', count: '1', revision: 'a'.repeat(32) },
+			{ noteId: f.note.id, reaction: '🎉', count: '1', revision: 'b'.repeat(32) },
 		]);
 		const first = (await f.service.show([f.note.id], f.viewer))[0];
 		expect(f.extended.show).toHaveBeenCalledWith([f.note.id], f.viewer, new Set([f.note.id]));
 		f.db.query.mockResolvedValue([
-			{ reaction: '👍', count: '1', revision: 'c'.repeat(32) },
-			{ reaction: '🎉', count: '1', revision: 'b'.repeat(32) },
+			{ noteId: f.note.id, reaction: '👍', count: '1', revision: 'c'.repeat(32) },
+			{ noteId: f.note.id, reaction: '🎉', count: '1', revision: 'b'.repeat(32) },
 		]);
 		const next = (await f.service.show([f.note.id], f.viewer))[0];
 		expect(next.reactions).toEqual(first.reactions);
