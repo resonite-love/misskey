@@ -33,6 +33,7 @@ vi.mock('@/composables/use-now-playing.js', async () => {
 });
 
 const user = { id: 'alice', username: 'alice', name: 'Alice', host: 'paired.example', avatarUrl: 'https://example.test/avatar.png', bannerUrl: null,
+	avatarBlurhash: null, emojis: {}, onlineStatus: 'unknown',
 	avatarDecorations: [], description: 'Profile description', hasMusicStatus: true, notesCount: 1, followingCount: 2, followersCount: 3 } as entities.UserDetailed;
 const global = { directives: { tooltip: {} }, stubs: {
 	MkA: { props: ['to'], template: '<a :href="to"><slot/></a>' }, MkAvatar: true, MkLoading: true,

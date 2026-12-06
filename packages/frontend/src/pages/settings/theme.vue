@@ -196,11 +196,12 @@ SPDX-License-Identifier: AGPL-3.0-only
 			<FormSection>
 				<template #label><SearchLabel>{{ i18n.ts._nowPlaying.title }}</SearchLabel></template>
 				<div class="_gaps_m">
-					<MkSelect v-model="musicStatusDisplay">
+					<MkSelect v-model="musicStatusDisplay" :items="[
+						{ value: 'full', label: i18n.ts._nowPlaying.displayFull },
+						{ value: 'icon', label: i18n.ts._nowPlaying.displayIcon },
+						{ value: 'none', label: i18n.ts._nowPlaying.displayNone },
+					]">
 						<template #label>{{ i18n.ts._nowPlaying.noteHeaderDisplay }}</template>
-						<option value="full">{{ i18n.ts._nowPlaying.displayFull }}</option>
-						<option value="icon">{{ i18n.ts._nowPlaying.displayIcon }}</option>
-						<option value="none">{{ i18n.ts._nowPlaying.displayNone }}</option>
 						<template #caption>{{ i18n.ts._nowPlaying.showInNoteHeaderDescription }}</template>
 					</MkSelect>
 					<MkSwitch v-model="showMusicStatusRing">
