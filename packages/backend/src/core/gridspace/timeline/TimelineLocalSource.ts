@@ -146,7 +146,8 @@ export class TimelineLocalSource {
 		const upper = position.upper ?? (window[0] ? this.reference(window[0]) : null);
 		if (window.length === 0) return { references: [], next: null, upper, ended: true };
 		const query = (await this.buildQuery(viewer, options)).andWhere('note.id IN (:...timelineWindow)', { timelineWindow: window.map(note => note.id) });
-		const eligible = await this.search.read(query.orderBy('note.id', 'DESC').limit(position.limit + 1));
+		// This pass chooses references only; bodies are loaded and authorized by hydrate.
+		const eligible = await this.search.read(query.select(['note.id', 'note.uri']).orderBy('note.id', 'DESC').limit(position.limit + 1));
 		const references = eligible.slice(0, position.limit).map(note => this.reference(note));
 		const hasMore = eligible.length > position.limit || candidates.length > 512;
 		const boundary = eligible.length > position.limit ? references.at(-1)! : this.reference(window.at(-1)!);

@@ -231,7 +231,7 @@ describe('bounded local source pages', () => {
 	function scanFixture(eligible: MiNote[]) {
 		const scanned = Array.from({ length: 513 }, (_, i) => row(String(1000 - i).padStart(4, '0')));
 		const candidateQuery = { select: vi.fn().mockReturnThis(), andWhere: vi.fn().mockReturnThis(), orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis(), getMany: vi.fn().mockResolvedValue(scanned) };
-		const eligibleQuery = { andWhere: vi.fn().mockReturnThis(), orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis() };
+		const eligibleQuery = { select: vi.fn().mockReturnThis(), andWhere: vi.fn().mockReturnThis(), orderBy: vi.fn().mockReturnThis(), limit: vi.fn().mockReturnThis() };
 		const db = { getRepository: () => ({ createQueryBuilder: () => candidateQuery }) };
 		const search = { read: vi.fn().mockResolvedValue(eligible) };
 		const ids = { parse: () => ({ date: new Date(now) }), gen: vi.fn().mockReturnValue('date-boundary') };
@@ -245,6 +245,7 @@ describe('bounded local source pages', () => {
 		const { source, candidateQuery, eligibleQuery, scanned } = scanFixture([]);
 		const page = await source.readPage(viewer, { kind: 'home' }, { limit: 20 });
 		expect(candidateQuery.limit).toHaveBeenCalledWith(513);
+		expect(eligibleQuery.select).toHaveBeenCalledWith(['note.id', 'note.uri']);
 		expect(eligibleQuery.andWhere).toHaveBeenCalledWith('note.id IN (:...timelineWindow)', { timelineWindow: scanned.slice(0, 512).map(note => note.id) });
 		expect(page.references).toEqual([]);
 		expect(page.ended).toBe(false);

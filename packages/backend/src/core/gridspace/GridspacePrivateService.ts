@@ -342,7 +342,8 @@ export class GridspacePrivateService {
 		if (input.timelineUntilAt != null) scan.andWhere('candidate.id < :scanUntil', { scanUntil: this.ids.gen(input.timelineUntilAt + 1) });
 		const candidates = await scan.orderBy('candidate.id', 'DESC').limit(513).getMany();
 		const window = candidates.slice(0, 512);
-		const rows = window.length ? await this.search.read(query.andWhere('note.id IN (:...timelineWindow)', { timelineWindow: window.map(note => note.id) }).orderBy('note.id', 'DESC').limit(51)) : [];
+		// Preserve all current ACL joins and filters without loading bodies for this reference page.
+		const rows = window.length ? await this.search.read(query.select(['note.id', 'note.uri']).andWhere('note.id IN (:...timelineWindow)', { timelineWindow: window.map(note => note.id) }).orderBy('note.id', 'DESC').limit(51)) : [];
 		const references = rows.map(note => ({ noteId: note.id, canonicalUri: canonicalGridspaceNoteUri(note.uri ?? `${this.peer!.origin}/notes/${note.id}`, this.peer!.peerOrigin), sortAt: (BigInt(this.ids.parse(note.id).date.getTime()) * 1000n).toString(), normalized: true, generation: 1 }));
 		const scanned = window.at(-1);
 		const boundary = scanned ? { noteId: scanned.id, canonicalUri: scanned.uri ?? `${this.peer!.origin}/notes/${scanned.id}`, sortAt: (BigInt(this.ids.parse(scanned.id).date.getTime()) * 1000n).toString() } : null;
