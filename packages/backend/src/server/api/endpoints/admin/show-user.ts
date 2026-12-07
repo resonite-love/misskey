@@ -8,6 +8,7 @@ import type { UsersRepository, SigninsRepository, UserProfilesRepository } from 
 import { Endpoint } from '@/server/api/endpoint-base.js';
 import { DI } from '@/di-symbols.js';
 import { RoleService } from '@/core/RoleService.js';
+import { GridspaceModerationService } from '@/core/gridspace/GridspaceModerationService.js';
 import { RoleEntityService } from '@/core/entities/RoleEntityService.js';
 import { IdService } from '@/core/IdService.js';
 import { notificationRecieveConfig } from '@/models/json-schema/user.js';
@@ -206,6 +207,7 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 		private roleService: RoleService,
 		private roleEntityService: RoleEntityService,
 		private idService: IdService,
+		private gridspaceModerationService: GridspaceModerationService,
 	) {
 		super(meta, paramDef, async (ps, me) => {
 			const [user, profile] = await Promise.all([
@@ -225,14 +227,16 @@ export default class extends Endpoint<typeof meta, typeof paramDef> { // eslint-
 				throw new Error('cannot show info of admin');
 			}
 
+			const emailInfo = await this.gridspaceModerationService.remoteEmail(user, _me) ?? profile;
+
 			const signins = await this.signinsRepository.findBy({ userId: user.id });
 
 			const roleAssigns = await this.roleService.getUserAssigns(user.id);
 			const roles = await this.roleService.getUserRoles(user.id);
 
 			return {
-				email: profile.email,
-				emailVerified: profile.emailVerified,
+				email: emailInfo.email,
+				emailVerified: emailInfo.emailVerified,
 				followedMessage: profile.followedMessage,
 				autoAcceptFollowed: profile.autoAcceptFollowed,
 				noCrawle: profile.noCrawle,
