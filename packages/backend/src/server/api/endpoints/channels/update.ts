@@ -11,6 +11,7 @@ import type { DriveFilesRepository, ChannelsRepository } from '@/models/_.js';
 import { ChannelEntityService } from '@/core/entities/ChannelEntityService.js';
 import { DI } from '@/di-symbols.js';
 import { RoleService } from '@/core/RoleService.js';
+import { MAX_CHANNEL_PINNED_NOTES } from '@/const.js';
 import { ApiError } from '../../error.js';
 
 export const meta = {
@@ -58,6 +59,8 @@ export const paramDef = {
 		pinnedNoteUris: { type: 'array', maxItems: 100, uniqueItems: true, items: { type: 'string', maxLength: 1024 } },
 		pinnedNoteIds: {
 			type: 'array',
+			maxItems: MAX_CHANNEL_PINNED_NOTES,
+			uniqueItems: true,
 			items: {
 				type: 'string', format: 'misskey:id',
 			},

@@ -777,7 +777,7 @@ function showOtherSettings() {
 				text: i18n.ts.resetAreYouSure,
 			});
 			if (canceled) return;
-			clear();
+			clear({ resetHashtags: true });
 		},
 	}] satisfies MenuItem[];
 
@@ -805,7 +805,7 @@ function removeVisibleUser(id: string) {
 	visibleUsers.value = visibleUsers.value.filter(u => u.id !== id);
 }
 
-function clear() {
+function clear(options: { resetHashtags?: boolean } = {}) {
 	destinations.value = initialDestinations(initialChannel);
 	keepDestinationSelection.value = initiallyPlaced;
 	text.value = '';
@@ -814,6 +814,10 @@ function clear() {
 	poll.value = null;
 	quoteId.value = null;
 	scheduledAt.value = null;
+	if (options.resetHashtags) {
+		hashtags.value = '';
+		withHashtags.value = false;
+	}
 	uploader.reset();
 }
 
@@ -1348,7 +1352,10 @@ async function sendPost(ev?: PointerEvent) {
 			}
 		}
 
-		if (await postAsScheduled()) clear();
+		if (await postAsScheduled()) {
+			clear();
+			emit('posted');
+		}
 		return;
 	}
 

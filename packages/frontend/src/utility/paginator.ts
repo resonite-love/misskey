@@ -47,6 +47,7 @@ export interface IPaginator<T = unknown, _T = T & MisskeyEntity> {
 	canFetchNewer: Ref<boolean>;
 	canSearch: boolean;
 	error: Ref<boolean>;
+	fetchOlderFailed: Ref<boolean>;
 	computedParams: ComputedRef<Misskey.Endpoints[PaginatorCompatibleEndpointPaths]['req'] | null | undefined> | null;
 	initialId: MisskeyEntity['id'] | null;
 	initialDate: number | null;
@@ -88,6 +89,7 @@ export class Paginator<
 	public canFetchNewer = ref(false);
 	public canSearch = false;
 	public error = ref(false);
+	public fetchOlderFailed = ref(false);
 	private endpoint: Endpoint;
 	private limit: number;
 	private params: E['req'] | (() => E['req']);
@@ -107,6 +109,7 @@ export class Paginator<
 	private canFetchDetection: 'safe' | 'limit' | null = null;
 	private aheadQueue: T[] = [];
 	private useShallowRef: SRef;
+	private generation = 0;
 
 	private customFilter: ((items: T[]) => T[]) | null = null;
 	private minItemsToShow: number;
@@ -204,10 +207,14 @@ export class Paginator<
 	}
 
 	public async init(): Promise<void> {
+		const generation = ++this.generation;
 		this.items.value = [];
 		this.aheadQueue = [];
 		this.queuedAheadItemsCount.value = 0;
 		this.fetching.value = true;
+		this.fetchingOlder.value = false;
+		this.fetchingNewer.value = false;
+		this.fetchOlderFailed.value = false;
 
 		const collectedItems: T[] = [];
 		let lastId: string | undefined = undefined;
@@ -245,13 +252,12 @@ export class Paginator<
 				} : {}),
 			};
 
-			let apiRes = (await misskeyApi(this.endpoint, data).catch(err => {
-				this.error.value = true;
-				this.fetching.value = false;
-				return null;
-			})) as T[] | null;
+			let apiRes = (await misskeyApi(this.endpoint, data).catch(() => null)) as T[] | null;
+			if (generation !== this.generation) return;
 
 			if (apiRes == null) {
+				this.error.value = true;
+				this.fetching.value = false;
 				return;
 			}
 
@@ -280,6 +286,7 @@ export class Paginator<
 			if (apiRes.length > 0) {
 				collectedItems.push(...apiRes);
 			}
+			if (!this.customFilter) break;
 		}
 
 		// 逆順で返ってくるので
@@ -320,6 +327,7 @@ export class Paginator<
 
 	public async fetchOlder(): Promise<void> {
 		if (!this.canFetchOlder.value || this.fetching.value || this.fetchingOlder.value || this.items.value.length === 0) return;
+		const generation = this.generation;
 		this.fetchingOlder.value = true;
 
 		const collectedItems: T[] = [];
@@ -344,9 +352,11 @@ export class Paginator<
 			let apiRes = (await misskeyApi<T[]>(this.endpoint, data).catch(err => {
 				return null;
 			})) as T[] | null;
+			if (generation !== this.generation) return;
 
 			if (apiRes == null) {
 				this.fetchingOlder.value = false;
+				this.fetchOlderFailed.value = true;
 				return;
 			}
 
@@ -372,9 +382,11 @@ export class Paginator<
 			if (apiRes.length > 0) {
 				collectedItems.push(...apiRes);
 			}
+			if (!this.customFilter) break;
 		}
 
 		this.fetchingOlder.value = false;
+		this.fetchOlderFailed.value = false;
 
 		// アイテムが取得できなかった場合は終了
 		if (collectedItems.length === 0) {
@@ -414,6 +426,7 @@ export class Paginator<
 		toQueue?: boolean;
 	} = {}): Promise<void> {
 		if (this.fetching.value || this.fetchingNewer.value) return;
+		const generation = this.generation;
 		this.fetchingNewer.value = true;
 
 		const collectedItems: T[] = [];
@@ -438,6 +451,7 @@ export class Paginator<
 			let apiRes = (await misskeyApi<T[]>(this.endpoint, data).catch(err => {
 				return null;
 			})) as T[] | null;
+			if (generation !== this.generation) return;
 
 			if (apiRes == null) {
 				break;
@@ -465,6 +479,7 @@ export class Paginator<
 			if (apiRes.length > 0) {
 				collectedItems.push(...apiRes);
 			}
+			if (!this.customFilter) break;
 		}
 
 		this.fetchingNewer.value = false;
