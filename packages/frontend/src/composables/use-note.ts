@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-only
  */
 
-import { computed, inject, reactive, ref } from 'vue';
+import { computed, inject, reactive, ref, watch } from 'vue';
 import * as mfm from 'mfm-js';
 import * as Misskey from 'misskey-js';
 import { isLink } from '@@/js/is-link.js';
@@ -95,6 +95,39 @@ export function checkBuiltinSoftMute(
 	return false;
 }
 
+// A card can receive the initial snapshot before the peer confirms placement.
+// Only refresh placement data, including after a manual retry from the menu.
+function watchPendingPlacements(note: Misskey.entities.Note, deleted: Ref<boolean>) {
+	const hasPending = () => !deleted.value && note.channelPlacements?.some(item => item.state === 'pending');
+	watch(hasPending, (pending, _, onCleanup) => {
+		if (!pending) return;
+		const controller = new AbortController();
+		// Allow one 3-second delivery cycle before checking. Back off if the peer is slow.
+		let delay = 4000;
+		let timer = window.setTimeout(check, delay);
+
+		async function check() {
+			const previous = note.channelPlacements;
+			const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]);
+			const latest = await misskeyApi('notes/show', { noteId: note.id }, undefined, signal).catch(() => null);
+			if (controller.signal.aborted || !hasPending()) return;
+			// A menu action may have replaced the placements while this request was in flight.
+			if (previous === note.channelPlacements && latest?.id === note.id &&
+				!latest.isHidden && latest.channelPlacements && !latest.channelPlacementsUnavailable) {
+				note.channelPlacements = latest.channelPlacements;
+				note.channelPlacementsUnavailable = latest.channelPlacementsUnavailable;
+			}
+			delay *= 2;
+			if (hasPending() && delay <= 64000) timer = window.setTimeout(check, delay);
+		}
+
+		onCleanup(() => {
+			window.clearTimeout(timer);
+			controller.abort();
+		});
+	}, { immediate: true });
+}
+
 /** MkNote, MkNoteDetailedの共通ロジック */
 export function useNote(
 	props: UseNoteProps,
@@ -129,6 +162,10 @@ export function useNote(
 	const isDeleted = ref(false);
 	const translating = ref(false);
 	const translation = ref<Misskey.entities.NotesTranslateResponse | null>(null);
+
+	if ($i && !props.mock && !hideByPlugin && !appearNote.isHidden && appearNote.multiNoteKind === 'root' && appearNote.userId === $i.id) {
+		watchPendingPlacements(appearNote, isDeleted);
+	}
 
 	// ミュート判定
 	// mutedはミュート解除の操作で書き換わるのでrefだが、hardMutedは解除できないのでリアクティブにしない
