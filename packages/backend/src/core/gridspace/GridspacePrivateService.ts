@@ -291,6 +291,14 @@ export class GridspacePrivateService {
 		};
 	}
 
+	/** Called only for a note selected by the channel-scoped visibility query. */
+	public async hasReactionPlacement(viewerId: string, note: MiNote, channelId: string) {
+		if (note.channelId != null || !supportsGridspaceReactions(note, this.peer)) return false;
+		if (note.userHost == null ? note.multiNoteKind !== 'root' || !note.includeDefault : !note.gridspaceShared) return false;
+		const placements = await this.notePlacements!.pack([note.id], { id: viewerId });
+		return placements.get(note.id)?.some(p => p.origin === this.peer!.origin && p.channelId === channelId && p.state === 'active') ?? false;
+	}
+
 	public async readableSourceNote(viewerId: string, noteId: string, runner?: QueryRunner, channelId?: string) {
 		const query = this.query(viewerId, { mode: 'show', channelId }).andWhere('note.id = :noteId', { noteId });
 		if (runner) return query.setQueryRunner(runner).getOne();
@@ -677,7 +685,8 @@ export class GridspacePrivateService {
 			(!link.initiator && !this.collectionClient && canSelfRenote(note, link.localUserId))
 		)));
 		const reactionIds = [...new Set([...selected, ...previewTargets].map(note => note.id))];
-		const channelId = (input.contextMode ?? input.mode) === 'channel' ? input.channelId : undefined;
+		const mode = input.contextMode ?? input.mode;
+		const channelId = mode === 'channel' || mode === 'show' ? input.channelId : undefined;
 		const placedIds = new Set(selected.filter(note => note.multiNoteKind != null || (channelId && note.channelId !== channelId)).map(note => note.id));
 		const placements = placedIds.size ? await this.notePlacements!.pack([...placedIds], { id: link.localUserId }) : null;
 		const reactionStates = new Map((reactionIds.length ? await this.extendedReactions.show(reactionIds, { id: link.localUserId }, true) : []).map(state => [state.noteId, state]));

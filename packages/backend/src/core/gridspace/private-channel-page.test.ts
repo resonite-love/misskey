@@ -4,17 +4,21 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { DataSource } from 'typeorm';
+import { DataSource, type EntityManager } from 'typeorm';
 import { afterAll, beforeAll, beforeEach, expect, test, vi } from 'vitest';
 import { loadConfig } from '@/config.js';
+import { ExtendedReactionService } from '@/core/ExtendedReactionService.js';
 import { NotePlacementService } from '@/core/NotePlacementService.js';
 import { QueryService } from '@/core/QueryService.js';
 import type { MiAccessToken } from '@/models/AccessToken.js';
+import { MiNote } from '@/models/Note.js';
+import { MiNoteReaction } from '@/models/NoteReaction.js';
 import type { MiMeta } from '@/models/Meta.js';
-import type { MiLocalUser } from '@/models/User.js';
+import { MiUser, type MiLocalUser } from '@/models/User.js';
 import { entities } from '@/postgres.js';
 import Channels from '@/server/api/endpoints/gridspace/channels.js';
 import PrivateNotes from '@/server/api/endpoints/gridspace/private-notes.js';
+import { GridspaceActionService } from './GridspaceActionService.js';
 import { GridspaceChannelService } from './GridspaceChannelService.js';
 import { GridspaceLinkError, GridspaceLinkService } from './GridspaceLinkService.js';
 import { GridspacePlacementService } from './GridspacePlacementService.js';
@@ -105,8 +109,104 @@ function fixture() {
 	const list = new Channels(Object.assign(Object.create(GridspaceChannelService.prototype), { links, auth: destination }), links);
 	const notes = new PrivateNotes(reader, links);
 	const read = (input: object): Promise<{ notes: PrivateNote[]; cursor: string | null }> => notes.exec(input, viewer, token);
-	return { list, read, search, auth, notePlacements };
+	return { list, read, search, auth, notePlacements, source };
 }
+
+function reactionFixture() {
+	const { source, notePlacements } = fixture();
+	const links = {
+		authorizePrivate: async () => ({ localUserId: viewer.id, initiator: false }),
+		hasActionScope: async () => true, hasChannelScope: async () => true, lockReplyAuthorization: vi.fn(),
+	};
+	const rows = db.getRepository(MiNoteReaction);
+	// Exercise the real extended reaction and channel visibility code, with no federation or notifications.
+	const reactions = {
+		withReactionLock: (_user: string, _note: string, run: () => Promise<void>) => run(),
+		prepareReaction: (user: MiLocalUser, note: MiNote, reaction: string) => ({
+			reaction, create: () => rows.insert({ id: 'react', userId: user.id, noteId: note.id, reaction }),
+		}),
+		normalize: (value: string) => value,
+		deleteUnlocked: (user: MiLocalUser, note: MiNote) => rows.delete({ userId: user.id, noteId: note.id }),
+	};
+	const extended = Object.assign(Object.create(ExtendedReactionService.prototype), {
+		db, reactionService: reactions, noteEntityService: { isVisibleForMe: async () => true },
+		globalEventService: { publishNoteStream: vi.fn() },
+		reactionDelivery: { mutate: (_note: MiNote, run: (manager: EntityManager) => unknown) => run(db.manager) },
+	});
+	const prepareMutation = vi.fn(async (_user: MiLocalUser, note: MiNote) => note);
+	const placementActions = {
+		source: async () => ({ user: await db.getRepository(MiUser).findOneByOrFail({ id: 'remote' }), note: await db.getRepository(MiNote).findOneByOrFail({ id: '11' }) }),
+	};
+	Object.assign(source, { links, placementActions, extendedReactions: {
+		show: (ids: string[], user: MiLocalUser) => Promise.all(ids.map(async noteId => ({
+			noteId, reactions: {}, myReactions: (await rows.findBy({ userId: user.id, noteId })).map(r => r.reaction),
+		}))),
+	} });
+	const service = Object.assign(Object.create(GridspaceActionService.prototype), {
+		db, config: { url: origin }, links, reader: source, reactions, extended, placementActions, pairedReactions: { prepareMutation },
+		channelAuth: { assertSource: vi.fn(), source: async () => viewer }, users: { getIdenticonUrl: () => '' },
+	}) as GridspaceActionService;
+	return { service, prepareMutation, notePlacements, rows };
+}
+
+test.each(['12', '11', '13'])('linked reactions keep the authorized ID, origin and placement for %s', async noteId => {
+	const { service, prepareMutation, rows } = reactionFixture();
+	const target = { noteId, channelId: 'main' };
+	const prepared = await service.peerAction({ ...target, action: 'prepare' }, vi.fn());
+	expect(prepared.canInteract).toBe(true);
+	expect(prepared.account.uri).toBe(origin + '/users/reader');
+	const request = { ...target, expectedActorUri: prepared.account.uri, reaction: '👍' };
+	for (const action of ['add-reaction', 'remove-reaction', 'react', 'react'] as const) {
+		const remove = action === 'react' && await rows.existsBy({ noteId });
+		const result = await service.peerAction({ ...request, action, reaction: remove ? null : request.reaction }, vi.fn());
+		expect(result.note).toMatchObject({ id: noteId, origin });
+		if (noteId === '13') expect(result.note.channelId).toBe('main');
+		else expect(result.note.channelPlacements).toContainEqual(expect.objectContaining({ origin, channelId: 'main', state: 'active' }));
+		const added = action === 'add-reaction' || (action === 'react' && !remove);
+		expect(await rows.existsBy({ noteId, userId: viewer.id, reaction: '👍' })).toBe(added);
+		expect(result.note.myReactions).toEqual(added ? ['👍'] : []);
+	}
+	expect(prepareMutation).toHaveBeenCalledTimes(noteId === '12' ? 4 : 0);
+});
+
+test('a dedicated placement keeps its conversation, active channels and client actor through removal', async () => {
+	const { service, rows } = reactionFixture();
+	await db.query(`UPDATE note SET "includeDefault" = false, "localOnly" = true WHERE id = '11'`);
+	const target = { noteId: '11', conversationUri: origin + '/notes/11', placementActorId: 'author' };
+	const prepare = await service.peerAction({ ...target, action: 'prepare' }, vi.fn());
+	expect(prepare.canInteract).toBe(true);
+	expect(prepare.account.uri).toBe(client + '/users/author');
+	const request = { ...target, reaction: '👍', expectedActorUri: prepare.account.uri };
+	await expect(service.peerAction({ ...request, action: 'add-reaction', expectedActorUri: origin + '/users/reader' }, vi.fn()))
+		.rejects.toMatchObject({ code: 'AUTHORIZATION_REVOKED' });
+	expect(await rows.count()).toBe(0);
+	for (const action of ['add-reaction', 'remove-reaction'] as const) {
+		const { note } = await service.peerAction({ ...request, action }, vi.fn());
+		expect(note).toMatchObject({ id: target.noteId, origin, conversationUri: target.conversationUri, includeDefault: false });
+		expect(note.channelPlacements?.filter(p => p.origin === origin && p.state === 'active').map(p => p.channelId).sort()).toEqual(['main', 'other']);
+		expect(note.myReactions).toEqual(action === 'add-reaction' ? ['👍'] : []);
+		expect(await rows.existsBy({ userId: 'remote', noteId: note.id })).toBe(action === 'add-reaction');
+	}
+});
+
+test('rejects the wrong actor, channel, guest mirror, hidden placement or a removal during source authorization', async () => {
+	const { service, prepareMutation, notePlacements, rows } = reactionFixture();
+	const request = { action: 'add-reaction' as const, noteId: '12', channelId: 'main', expectedActorUri: origin + '/users/reader', reaction: '👍' };
+	for (const patch of [{ expectedActorUri: undefined }, { expectedActorUri: origin + '/users/other' }, { channelId: 'other' },
+		{ channelActorId: 'guest' }, { action: 'vote' as const, choice: 0 }]) {
+		await expect(service.peerAction({ ...request, ...patch }, vi.fn())).rejects.toBeInstanceOf(GridspaceLinkError);
+	}
+	vi.spyOn(notePlacements, 'pack').mockResolvedValueOnce(new Map());
+	await expect(service.peerAction(request, vi.fn())).rejects.toMatchObject({ code: 'ACTION_REJECTED' });
+	expect(prepareMutation).not.toHaveBeenCalled();
+	prepareMutation.mockImplementationOnce(async (_viewer, note) => {
+		await db.query("UPDATE gridspace_channel_placement SET state='removed' WHERE \"originNoteId\"='a'");
+		return note;
+	});
+	await expect(service.peerAction(request, vi.fn())).rejects.toMatchObject({ code: 'ACTION_REJECTED' });
+	expect(prepareMutation).toHaveBeenCalledOnce();
+	expect(await rows.count()).toBe(0);
+});
 
 test('a sparse channel bounds the visibility query to its own local IDs and an empty channel avoids it', async () => {
 	const { read, search } = fixture();

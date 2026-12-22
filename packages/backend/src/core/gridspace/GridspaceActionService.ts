@@ -8,6 +8,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { DataSource, IsNull, type EntityManager } from 'typeorm';
 import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
+import type { MiNote } from '@/models/Note.js';
 import { MiUser, type MiLocalUser } from '@/models/User.js';
 import { MiChannel } from '@/models/Channel.js';
 import { MiNoteReaction } from '@/models/NoteReaction.js';
@@ -49,7 +50,16 @@ export class GridspaceActionService {
 		private placementActions?: GridspacePlacementActionService,
 	) {}
 
-	private async source(input: GridspacePeerLinkRequest & { noteId: string; channelId?: string }, write: boolean) {
+	// A channel actor can act only on a direct post. Shared notes use the linked
+	// local account and require both the source visibility query and a visible placement.
+	private async matchesTarget(userId: string, note: MiNote, input: GridspacePeerLinkRequest & Partial<ActionOptions>) {
+		if ((note.channelId ?? null) === (input.channelId ?? null)) return !note.multiNoteKind;
+		if (input.channelActorId || !input.channelId || !input.action || !['prepare', 'react', 'add-reaction', 'remove-reaction'].includes(input.action)) return false;
+		if (input.action !== 'prepare' && !input.expectedActorUri) return false;
+		return this.reader.hasReactionPlacement(userId, note, input.channelId);
+	}
+
+	private async source(input: GridspacePeerLinkRequest & { noteId: string; channelId?: string; action?: ActionOptions['action']; expectedActorUri?: string }, write: boolean) {
 		if (input.channelId) this.channelAuth.assertSource();
 		if (input.channelActorId) {
 			if (!input.channelId) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
@@ -63,7 +73,7 @@ export class GridspaceActionService {
 		if (write && !await this.links.hasActionScope(input)) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
 		const user = await this.db.getRepository(MiUser).findOneBy({ id: link.localUserId, host: IsNull() }) as MiLocalUser | null;
 		const note = user && await this.reader.readableSourceNote(user.id, input.noteId, undefined, input.channelId);
-		if (!user || user.movedToUri || !note || note.multiNoteKind || (note.channelId ?? null) !== (input.channelId ?? null)) throw new GridspaceLinkError('ACTION_REJECTED');
+		if (!user || user.movedToUri || !note || !await this.matchesTarget(user.id, note, input)) throw new GridspaceLinkError('ACTION_REJECTED');
 		return { user, note };
 	}
 
@@ -85,7 +95,13 @@ export class GridspaceActionService {
 			if (placement) return (await this.placementActions!.source(input, purpose, manager)).note;
 			await this.lockAction(input, manager);
 			const fresh = await this.reader.readableSourceNote(user.id, note.id, manager.queryRunner, input.channelId);
-			if (!fresh || (fresh.channelId ?? null) !== (input.channelId ?? null)) throw new GridspaceLinkError('ACTION_REJECTED');
+			if (!fresh || !await this.matchesTarget(user.id, fresh, input)) throw new GridspaceLinkError('ACTION_REJECTED');
+			if (input.channelId && !fresh.channelId && fresh.userHost) {
+				// The original may have disappeared or changed its reaction policy.
+				const authorized = await this.pairedReactions.prepareMutation(user as MiLocalUser, fresh);
+				if (!await this.reader.hasReactionPlacement(user.id, fresh, input.channelId)) throw new GridspaceLinkError('ACTION_REJECTED');
+				return authorized;
+			}
 			return fresh;
 		};
 		if (write && input.expectedActorUri && input.expectedActorUri !== (user.uri ?? `${this.config.url}/users/${user.id}`)) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
@@ -95,7 +111,7 @@ export class GridspaceActionService {
 				if (!input.reaction) throw new GridspaceLinkError('ACTION_REJECTED');
 				await this.reactions.withReactionLock(user.id, note.id, () => this.db.transaction(async manager => {
 					const fresh = await recheck(manager);
-					const authorized = placement || fresh.channelId ? fresh : await this.pairedReactions.prepareMutation(user as MiLocalUser, fresh);
+					const authorized = placement || input.channelId ? fresh : await this.pairedReactions.prepareMutation(user as MiLocalUser, fresh);
 					try {
 						if (input.action === 'add-reaction') await this.extended.createUnlocked(user, authorized, input.reaction!, authorized.userHost !== null, placement ? 'conversation' : !!input.channelActorId, { host: new URL(this.config.url).host, manager });
 						else await this.extended.deleteUnlocked(user, authorized, input.reaction!, authorized.userHost !== null, placement ? 'conversation' : !!input.channelActorId);
