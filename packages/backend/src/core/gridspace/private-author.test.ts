@@ -69,7 +69,7 @@ test.each([false, true])('a mixed root retains confirmed placements when peer st
 	const placements = Object.assign(new Map([[root.id, confirmed]]), { unavailableNoteIds: new Set(unavailable ? [root.id] : []) });
 	const service = Object.assign(Object.create(GridspacePrivateService.prototype), {
 		placementActions: { source: async () => ({ user: { id: 'viewer' }, note: root }) },
-		sourceNotes: async () => [root], query: () => ({ andWhere: vi.fn() }), search: { read: async () => [root] },
+		sourceNotes: async () => [root], query: () => ({ select: vi.fn().mockReturnThis(), andWhere: vi.fn() }), search: { read: async () => [root] },
 		ids: { parse: () => ({ date: new Date(0) }) },
 		notePlacements: { pack: async () => placements }, extendedReactions: { show: async () => [] }, pack: async () => ({ ...root }),
 	});

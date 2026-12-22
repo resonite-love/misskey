@@ -36,9 +36,10 @@ test.each(([
 	const read = vi.fn().mockResolvedValueOnce([target]).mockResolvedValueOnce([parent]).mockResolvedValueOnce(stillReadable ? [target] : []);
 	const pack = vi.fn(async (note: MiNote) => ({ ...note, renoteId: note.id === 'wrapper' ? 'target' : null, filterActors: [] }));
 	const reactions = vi.fn(async () => []);
+	const sourcePage = async () => ({ rows: [parent], next: null, head: 'wrapper', scannedThrough: new Date(0).toISOString() });
 	const service = Object.assign(Object.create(GridspacePrivateService.prototype), {
 		authorizeRead: vi.fn(async () => ({ localUserId: 'viewer', initiator: false })), sourceNotes: vi.fn(async () => [parent]),
-		sourceHomePage: vi.fn(async () => ({ rows: [parent], next: null, head: 'wrapper', scannedThrough: new Date(0).toISOString() })),
+		sourceHomePage: sourcePage, sourceChannelPage: sourcePage,
 		query: () => query, search: { read }, pack, extendedReactions: { show: reactions }, ids: { parse: () => ({ date: new Date(0) }) },
 	}) as GridspacePrivateService;
 	const page = await service.peerNotes(input);

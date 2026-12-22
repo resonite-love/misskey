@@ -6,6 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Brackets, DataSource, In, IsNull, type QueryRunner, type SelectQueryBuilder } from 'typeorm';
 import { DI } from '@/di-symbols.js';
+import { mirrorPlacementCondition } from '@/misc/note-distribution.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import type { Config } from '@/config.js';
 import type { Packed } from '@/misc/json-schema.js';
@@ -248,12 +249,30 @@ export class GridspacePrivateService {
 			: this.search.read(query.take(limit));
 	}
 
-	private async sourceHomePage(viewerId: string, input: PrivatePeerRequest) {
-		// Sparse private timelines must not scan the entire federated note table
-		// with visibility joins just to fill a page. Walk a bounded primary-key
-		// window first, then apply the unchanged access controls to that window.
-		const scanLimit = 512;
+	private sourceHomePage(viewerId: string, input: PrivatePeerRequest) {
 		const scan = this.db.getRepository(MiNote).createQueryBuilder('candidate').select('candidate.id', 'id');
+		return this.readWindowPage(viewerId, input, scan);
+	}
+
+	private sourceChannelPage(viewerId: string, input: PrivatePeerRequest) {
+		if (!input.channelId) throw new GridspaceLinkError('INVALID_REQUEST');
+		// Start at the channel indexes so even an empty channel skips unrelated posts.
+		// The private cursor uses the mirror's local note ID.
+		const scan = this.db.createQueryBuilder().select('candidate.id', 'id').from<MiNote>(`(
+			SELECT id FROM note WHERE "channelId" = :channel
+			UNION
+			SELECT "noteId" FROM note_channel_placement WHERE "channelId" = :channel AND state = 'active' AND "noteId" IS NOT NULL
+			UNION
+			SELECT mirror.id FROM gridspace_channel_placement peer_placement JOIN note mirror ON
+				mirror.uri IN (peer_placement."canonicalUri" COLLATE "default", (peer_placement."canonicalUri" || '/activity') COLLATE "default")
+			WHERE peer_placement."channelId" = :channel AND ${mirrorPlacementCondition('mirror')}
+		)`, 'candidate').setParameter('channel', input.channelId);
+		return this.readWindowPage(viewerId, input, scan);
+	}
+
+	// Only the bounded window goes through the full visibility and placement checks.
+	private async readWindowPage(viewerId: string, input: PrivatePeerRequest, scan: SelectQueryBuilder<MiNote>) {
+		const scanLimit = 512;
 		if (input.before) scan.andWhere('candidate.id < :before', { before: input.before });
 		if (input.head) scan.andWhere('candidate.id <= :head', { head: input.head });
 		if (input.rangeStartAt != null) scan.andWhere('candidate.id > :start', { start: this.ids.gen(input.rangeStartAt - 1) });
@@ -643,8 +662,9 @@ export class GridspacePrivateService {
 		if (input.channelId && link.initiator) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
 		const sourceInput = link.initiator ? { ...input, withChannelNotes: false } : input;
 		if ((input.query || input.mode === 'search' || input.contextMode === 'search') && (!(input.query?.trim()) || !(await this.roles.getUserPolicies(link.localUserId)).canSearchNotes)) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
-		const homePage = input.mode === 'home' && !input.targetUris ? await this.sourceHomePage(link.localUserId, sourceInput) : null;
-		const rows = homePage ? homePage.rows : await this.sourceNotes(link.localUserId, sourceInput);
+		const windowPage = input.mode === 'channel' ? await this.sourceChannelPage(link.localUserId, sourceInput)
+			: input.mode === 'home' && !input.targetUris ? await this.sourceHomePage(link.localUserId, sourceInput) : null;
+		const rows = windowPage ? windowPage.rows : await this.sourceNotes(link.localUserId, sourceInput);
 		const limit = input.mode === 'validate' ? 100 : input.mode === 'show' ? 1 : input.limit ?? 10;
 		const selected = rows.slice(0, limit);
 		const homeChannels = !link.initiator && (input.contextMode ?? input.mode) === 'home';
@@ -657,14 +677,15 @@ export class GridspacePrivateService {
 			(!link.initiator && !this.collectionClient && canSelfRenote(note, link.localUserId))
 		)));
 		const reactionIds = [...new Set([...selected, ...previewTargets].map(note => note.id))];
-		const placedIds = selected.filter(note => note.multiNoteKind != null).map(note => note.id);
-		const placements = placedIds.length ? await this.notePlacements!.pack(placedIds, { id: link.localUserId }) : null;
+		const channelId = (input.contextMode ?? input.mode) === 'channel' ? input.channelId : undefined;
+		const placedIds = new Set(selected.filter(note => note.multiNoteKind != null || (channelId && note.channelId !== channelId)).map(note => note.id));
+		const placements = placedIds.size ? await this.notePlacements!.pack([...placedIds], { id: link.localUserId }) : null;
 		const reactionStates = new Map((reactionIds.length ? await this.extendedReactions.show(reactionIds, { id: link.localUserId }, true) : []).map(state => [state.noteId, state]));
 		const authors = new Map<string, Promise<Packed<'UserLite'>>>();
 		const packed = await Promise.all(selected.map(note => this.pack(note, link.localUserId, new Set(related.map(item => item.id)), reactionStates.get(note.id), authors)));
 		const previews = new Map(await Promise.all(previewTargets.map(async note => [note.id, await this.pack(note, link.localUserId, new Set(), reactionStates.get(note.id), authors)] as const)));
 		for (const note of packed) {
-			if (!note.multiNoteKind) continue;
+			if (!placedIds.has(note.id)) continue;
 			note.channelPlacements = placements?.get(note.id) ?? [];
 			if (placements?.unavailableNoteIds?.has(note.id)) note.channelPlacementsUnavailable = true;
 		}
@@ -695,8 +716,15 @@ export class GridspacePrivateService {
 				}
 			}
 		}
-		return { notes: packed.filter(note => allowed.has(note.id)), next: homePage ? homePage.next : rows.length > limit ? this.collectionId(selected.at(-1)!) ?? selected.at(-1)!.id : null, head: homePage ? homePage.head : input.head ?? (selected[0] ? this.collectionId(selected[0]) ?? selected[0].id : null),
-											scannedThrough: homePage ? homePage.scannedThrough : selected.length ? this.ids.parse(this.collectionId(selected.at(-1)!) ?? selected.at(-1)!.id).date.toISOString() : null, observedAt, validForMs };
+		// A placement may be hidden from this viewer or removed during packing.
+		const notes = packed.filter(note => allowed.has(note.id) && (!channelId || note.channelId === channelId || note.channel?.id === channelId ||
+			note.channelPlacements?.some(p => p.origin === this.peer!.origin && p.channelId === channelId && p.state === 'active')));
+		return {
+			notes, observedAt, validForMs,
+			next: windowPage ? windowPage.next : rows.length > limit ? this.collectionId(selected.at(-1)!) ?? selected.at(-1)!.id : null,
+			head: windowPage ? windowPage.head : input.head ?? (selected[0] ? this.collectionId(selected[0]) ?? selected[0].id : null),
+			scannedThrough: windowPage ? windowPage.scannedThrough : selected.length ? this.ids.parse(this.collectionId(selected.at(-1)!) ?? selected.at(-1)!.id).date.toISOString() : null,
+		};
 	}
 
 	public async localActorAllows(viewer: MiLocalUser, actor: PrivateWireNote['author'] | PrivateWireNote['filterActors'][number]) {

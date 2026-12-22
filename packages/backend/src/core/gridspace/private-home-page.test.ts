@@ -19,7 +19,7 @@ function fixture(candidates: string[], visible: string[]) {
 	for (const method of ['select', 'andWhere', 'orderBy', 'limit'] as const) scan[method].mockReturnValue(scan);
 	scan.getRawMany.mockResolvedValue(candidates.map(id => ({ id })));
 	const query = mockDeep<SelectQueryBuilder<MiNote>>();
-	query.andWhere.mockReturnValue(query); query.take.mockReturnValue(query);
+	query.select.mockReturnValue(query); query.andWhere.mockReturnValue(query); query.take.mockReturnValue(query);
 	const db = mockDeep<DataSource>();
 	db.getRepository.mockReturnValue({ createQueryBuilder: () => scan } as never);
 	const service = Object.assign(Object.create(GridspacePrivateService.prototype), {
