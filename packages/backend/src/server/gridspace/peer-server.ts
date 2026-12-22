@@ -17,7 +17,7 @@ import type { GridspacePeerConfig } from '@/core/gridspace/peer-protocol.js';
 import { GRIDSPACE_CALLBACK_PATH, GRIDSPACE_CLIENT_PATH, GRIDSPACE_PRIVATE_CLIENT_PATH } from '@/core/gridspace/link-crypto.js';
 import { notificationOptionsSchema, type NotificationPeerRequest } from '@/core/gridspace/notification-protocol.js';
 import { privateOptionsSchema, type PrivatePeerRequest } from '@/core/gridspace/private-protocol.js';
-import { noteMenuProperties, type NoteMenuPeerRequest } from '@/core/gridspace/note-menu-protocol.js';
+import { noteMenuProperties, peerMenuActions, type NoteMenuPeerRequest } from '@/core/gridspace/note-menu-protocol.js';
 import { placementActorIdSchema } from '@/core/gridspace/conversation-protocol.js';
 import { placementNoteBatchSchema, readPlacementNoteBatch, type PlacementNoteBatch } from '@/core/gridspace/placement-note-batch.js';
 import type { PrivatePage } from '@/core/gridspace/private-protocol.js';
@@ -370,7 +370,7 @@ export function registerGridspacePeer(fastify: FastifyInstance, config: Gridspac
 		fastify.post<{ Body: NoteMenuPeerRequest }>('/private/note-menu', {
 			bodyLimit: 16384, config: { rawBody: true }, preHandler: authenticate,
 			schema: { body: { type: 'object', additionalProperties: false, required: ['noteId', 'accessToken', 'linkId', 'generation', 'localUserId'], properties: {
-				...noteMenuProperties, accessToken: { type: 'string', minLength: 1, maxLength: 512 }, linkId: { type: 'string', format: 'uuid' }, pairId: { type: 'string', format: 'uuid' },
+				...noteMenuProperties, action: { ...noteMenuProperties.action, enum: peerMenuActions }, accessToken: { type: 'string', minLength: 1, maxLength: 512 }, linkId: { type: 'string', format: 'uuid' }, pairId: { type: 'string', format: 'uuid' },
 				generation: { type: 'integer', minimum: 1, maximum: 2147483647 }, localUserId: { type: 'string', pattern: '^[a-zA-Z0-9]{1,32}$' },
 			} } },
 		}, async (request, reply) => {

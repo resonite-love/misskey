@@ -10,8 +10,11 @@ import { DI } from '@/di-symbols.js';
 import type { Config } from '@/config.js';
 import { MiUser, type MiLocalUser } from '@/models/User.js';
 import { MiUserNotePining } from '@/models/UserNotePining.js';
+import { MiChannel } from '@/models/Channel.js';
 import { MiClip } from '@/models/Clip.js';
-import type { MiNote } from '@/models/Note.js';
+import { MiNote } from '@/models/Note.js';
+import { MiClipNote } from '@/models/ClipNote.js';
+import { IdService } from '@/core/IdService.js';
 import { ApiError } from '@/server/api/error.js';
 import { RoleService } from '@/core/RoleService.js';
 import { GridspacePrivateService } from './GridspacePrivateService.js';
@@ -47,6 +50,8 @@ export class GridspaceNoteMenuService {
  public async peer(input: NoteMenuPeerRequest, rateLimit: (userId: string) => Promise<void>) {
   const link = await this.links.authorizePrivate(input);
   if (input.channelId && link.initiator) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+  const privateClip = input.action === 'clip-add-private' || input.action === 'clip-create-private';
+  if (privateClip && (!input.channelId || input.isPublic === true || !link.privateMutualReady || !link.privateMutualGrantId)) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
   const user = await this.db.getRepository(MiUser).findOneBy({ id: link.localUserId, host: IsNull(), isSuspended: false, isDeleted: false, movedToUri: IsNull() }) as MiLocalUser | null;
   const note = user && await this.reader.readableSourceNote(user.id, input.noteId, undefined, input.channelId);
   if (!user || !note || (note.channelId ?? undefined) !== input.channelId) throw new GridspaceLinkError('ACTION_REJECTED');
@@ -76,8 +81,20 @@ export class GridspaceNoteMenuService {
   await rateLimit(user.id);
   await this.db.transaction(async manager => {
    await this.links.lockReplyAuthorization(input, manager, translating ? GRIDSPACE_PRIVATE_SCOPE : GRIDSPACE_ACTION_SCOPE);
-   if (!await this.reader.readableSourceNote(user.id, note.id, manager.queryRunner, input.channelId)) throw new GridspaceLinkError('ACTION_REJECTED');
+   const fresh = await this.reader.readableSourceNote(user.id, note.id, manager.queryRunner, input.channelId);
+   if (!fresh) throw new GridspaceLinkError('ACTION_REJECTED');
    const basic = { noteId: note.id };
+   if (privateClip && (!fresh.channelId || fresh.channelId !== input.channelId || fresh.multiNoteKind || !['public', 'home'].includes(fresh.visibility) ||
+    (fresh.renoteId && !fresh.text && !fresh.fileIds.length && !fresh.hasPoll) ||
+    !await manager.findOne(MiChannel, { select: { id: true }, where: { id: fresh.channelId, isArchived: false, allowRenoteToExternal: true }, lock: { mode: 'pessimistic_read' } }))) {
+    throw new GridspaceLinkError('ACTION_REJECTED');
+   }
+   const addPrivate = async (clipId: string) => {
+    // A concurrent clips/update must not make the clip public between this check and insertion.
+    const clip = await manager.findOne(MiClip, { select: { id: true }, where: { id: clipId, userId: user.id, isPublic: false }, lock: { mode: 'pessimistic_read' } });
+    if (!clip) throw new GridspaceLinkError('ACTION_REJECTED');
+    await this.native('clips/add-note', { ...basic, clipId }, user);
+   };
    try {
     switch (input.action) {
      case 'favorite': await this.native('notes/favorites/create', basic, user); result.isFavorited = true; break;
@@ -93,6 +110,22 @@ export class GridspaceNoteMenuService {
      case 'report':
       if (!input.comment || result.isOwn) throw new GridspaceLinkError('ACTION_REJECTED');
       await this.native('users/report-abuse', { userId: note.userId, comment: input.comment + '\nNote: ' + (note.uri ?? new URL('/notes/' + note.id, this.config.url).href) }, user); break;
+     case 'clip-add-private':
+      if (!input.clipId) throw new GridspaceLinkError('ACTION_REJECTED');
+      await addPrivate(input.clipId);
+      break;
+     case 'clip-create-private': {
+      if (!input.name?.trim()) throw new GridspaceLinkError('ACTION_REJECTED');
+      // Keep the new private clip invisible until its first item has committed. No compensating delete.
+      const policies = await this.modules.get(RoleService, { strict: false }).getUserPolicies(user.id);
+      if (policies.noteEachClipsLimit < 1 || await manager.countBy(MiClip, { userId: user.id }) >= policies.clipLimit) throw new GridspaceLinkError('ACTION_REJECTED');
+      const ids = this.modules.get(IdService, { strict: false });
+      const clipId = ids.gen();
+      await manager.insert(MiClip, { id: clipId, userId: user.id, isPublic: false, name: input.name, description: input.description || null, lastClippedAt: new Date() });
+      await manager.insert(MiClipNote, { id: ids.gen(), clipId, noteId: note.id });
+      await manager.increment(MiNote, { id: note.id }, 'clippedCount', 1);
+      break;
+     }
      case 'clip-create': {
       if (!input.name) throw new GridspaceLinkError('ACTION_REJECTED');
       const clip = await this.native<{ id: string }>('clips/create', { name: input.name, description: input.description ?? null, isPublic: input.isPublic ?? false }, user);
@@ -105,8 +138,8 @@ export class GridspaceNoteMenuService {
      default: throw new GridspaceLinkError('ACTION_REJECTED');
     }
    } catch (error) {
-    if (input.action === 'clip-add' && error instanceof ApiError && error.code === 'ALREADY_CLIPPED') result.clipError = 'already-added';
-    else if (input.action === 'clip-add' && error instanceof ApiError && error.code === 'TOO_MANY_CLIP_NOTES') result.clipError = 'too-many';
+    if ((input.action === 'clip-add' || input.action === 'clip-add-private') && error instanceof ApiError && error.code === 'ALREADY_CLIPPED') result.clipError = 'already-added';
+    else if ((input.action === 'clip-add' || input.action === 'clip-add-private') && error instanceof ApiError && error.code === 'TOO_MANY_CLIP_NOTES') result.clipError = 'too-many';
     else if (error instanceof ApiError && ['ALREADY_FAVORITED', 'NOT_FAVORITED', 'ALREADY_MUTING', 'NOT_MUTING', 'ALREADY_PINNED'].includes(error.code)) {
      if (input.action === 'favorite' || input.action === 'unfavorite') result.isFavorited = input.action === 'favorite';
      if (input.action === 'mute-thread' || input.action === 'unmute-thread') result.isMutedThread = input.action === 'mute-thread';

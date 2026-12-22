@@ -5,7 +5,12 @@
 import { ApiError } from '@/server/api/error.js';
 import { expect, test, vi } from 'vitest';
 import { mockDeep } from 'vitest-mock-extended';
-import type { DataSource } from 'typeorm';
+import { randomUUID } from 'node:crypto';
+import { DataSource, type EntityManager } from 'typeorm';
+import { loadConfig } from '@/config.js';
+import { entities } from '@/postgres.js';
+import { IdService } from '@/core/IdService.js';
+import { RoleService } from '@/core/RoleService.js';
 import type { ModuleRef } from '@nestjs/core';
 import type { Config } from '@/config.js';
 import type { MiLocalUser } from '@/models/User.js';
@@ -63,6 +68,79 @@ test('lists only the native source-account clips without exposing extra fields',
  const result = await f.service.peer({ ...f.input, action: 'clips' }, async () => {});
  expect(result.clips).toEqual([{ id: 'clip', name: 'Private' }]);
  expect(f.execute).toHaveBeenCalledWith('ep:clips/list', { limit: 100 }, f.user, null);
+});
+
+function privateClipFixture() {
+ const f = fixture();
+ f.links.authorizePrivate.mockResolvedValue({ localUserId: 'old', privateMutualReady: true, privateMutualGrantId: 'pair' } as MiGridspaceLink);
+ const post = { id: 'note', userId: 'author', visibility: 'public', channelId: 'channel' };
+ f.reader.readableSourceNote.mockResolvedValue(post as never);
+ const request = { ...f.input, channelId: 'channel', action: 'clip-add-private' as const, clipId: 'mine' };
+ return { ...f, post, request };
+}
+
+test('the private clip check holds a database lock through the native insert', async () => {
+ const f = privateClipFixture();
+ const config = loadConfig();
+ const schema = 'menu_' + randomUUID().replaceAll('-', '');
+ const db = new DataSource({ type: 'postgres', host: config.db.host, port: config.db.port, username: config.db.user, password: config.db.pass,
+  database: config.db.db, schema, extra: { options: `-c search_path=${schema},public` }, entities });
+ await db.initialize();
+ try {
+  await db.query(`CREATE SCHEMA "${schema}"`);
+  await db.query('CREATE TABLE channel (id varchar PRIMARY KEY, "allowRenoteToExternal" boolean, "isArchived" boolean)');
+  await db.query('CREATE TABLE clip (id varchar PRIMARY KEY, "userId" varchar, "isPublic" boolean)');
+  await db.query("INSERT INTO channel VALUES ('channel',true,false)");
+  await db.query("INSERT INTO clip VALUES ('mine','old',false),('other','someone',false),('published','old',true)");
+  f.db.transaction.mockImplementation(((work: (manager: EntityManager) => Promise<void>) => db.transaction(work)) as never);
+  for (const clipId of ['other', 'published', 'gone']) {
+   await expect(f.service.peer({ ...f.request, clipId }, async () => {})).rejects.toThrow('ACTION_REJECTED');
+  }
+  expect(f.execute.mock.calls.some(([path]) => path === 'ep:clips/add-note')).toBe(false);
+  f.native.mockImplementation((async (path: string) => {
+   if (path === 'ep:notes/state') return { isFavorited: false, isMutedThread: false };
+   if (path === 'ep:clips/add-note') {
+    await expect(db.query("SELECT id FROM clip WHERE id='mine' FOR UPDATE NOWAIT")).rejects.toMatchObject({ code: '55P03' });
+   }
+  }) as never);
+  await f.service.peer(f.request, async () => {});
+  expect(f.execute).toHaveBeenCalledWith('ep:clips/add-note', { noteId: 'note', clipId: 'mine' }, f.user, null);
+  await db.query('UPDATE clip SET "isPublic"=true');
+  await expect(f.service.peer(f.request, async () => {})).rejects.toThrow('ACTION_REJECTED');
+
+  await db.query('ALTER TABLE clip ADD "lastClippedAt" timestamptz, ADD name text, ADD description text');
+  await db.query('CREATE TABLE note (id varchar PRIMARY KEY, "clippedCount" int DEFAULT 0)');
+  await db.query('CREATE TABLE clip_note (id varchar PRIMARY KEY, "clipId" varchar REFERENCES clip, "noteId" varchar REFERENCES note)');
+  const get = f.modules.get.getMockImplementation()!;
+  const policies = { clipLimit: 3, noteEachClipsLimit: 1 };
+  const gen = vi.fn().mockReturnValueOnce('created').mockReturnValueOnce('item').mockReturnValueOnce('rollback').mockReturnValueOnce('item');
+  f.modules.get.mockImplementation(((key: unknown) => key === IdService ? { gen } : key === RoleService ? { getUserPolicies: async () => policies } : get(key as never)) as never);
+  const request = { ...f.request, action: 'clip-create-private' as const, name: 'New' };
+  await db.query("INSERT INTO note VALUES ('note',0)");
+  await f.service.peer(request, async () => {});
+  expect(await db.query('SELECT "userId", "isPublic" FROM clip WHERE id=\'created\'')).toEqual([{ userId: 'old', isPublic: false }]);
+  expect(await db.query('SELECT "clippedCount" FROM note')).toEqual([{ clippedCount: 1 }]);
+  await expect(f.service.peer(request, async () => {})).rejects.toThrow('ACTION_REJECTED');
+  policies.clipLimit = 4;
+  // Force the item insertion to fail after the clip was inserted.
+  await expect(f.service.peer(request, async () => {})).rejects.toMatchObject({ code: '23505' });
+  expect(await db.query("SELECT id FROM clip WHERE id='rollback'")).toEqual([]);
+  expect(f.execute.mock.calls.some(([path]) => path === 'ep:clips/delete')).toBe(false);
+ } finally {
+  await db.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+  await db.destroy();
+ }
+});
+
+test.each(['public', 'grant', 'moved', 'archived', 'lock'] as const)('private clip request rejects %s before adding', async condition => {
+ const f = privateClipFixture();
+ if (condition === 'public') Object.assign(f.request, { isPublic: true });
+ if (condition === 'grant') f.links.authorizePrivate.mockResolvedValue({ localUserId: 'old' } as MiGridspaceLink);
+ if (condition === 'moved') f.reader.readableSourceNote.mockResolvedValueOnce(f.post as never).mockResolvedValueOnce({ ...f.post, channelId: 'different' } as never);
+ if (condition === 'archived') f.db.manager.findOne.mockResolvedValue(null);
+ if (condition === 'lock') f.links.lockReplyAuthorization.mockRejectedValue(new Error('revoked'));
+ await expect(f.service.peer(f.request, async () => {})).rejects.toThrow();
+ expect(f.execute.mock.calls.some(([path]) => path === 'ep:clips/add-note')).toBe(false);
 });
 
 test('only allows removing from a clip owned by the source account', async () => {

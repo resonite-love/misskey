@@ -6,7 +6,9 @@
 import type { GridspacePeerLinkRequest } from './GridspaceLinkService.js';
 export const noteMenuActions = ['state', 'clips', 'favorite', 'unfavorite', 'mute-thread', 'unmute-thread', 'pin', 'unpin', 'delete', 'translate', 'report', 'clip-add', 'clip-remove', 'clip-create'] as const;
 export type NoteMenuOptions = { action: typeof noteMenuActions[number]; noteId: string; channelId?: string; expectedActorUri?: string; clipId?: string; name?: string; description?: string | null; isPublic?: boolean; targetLang?: string; comment?: string };
-export type NoteMenuPeerRequest = GridspacePeerLinkRequest & NoteMenuOptions;
+// Peer-only actions fail closed on servers without private clip locking support.
+export const peerMenuActions = [...noteMenuActions, 'clip-add-private', 'clip-create-private'] as const;
+export type NoteMenuPeerRequest = GridspacePeerLinkRequest & Omit<NoteMenuOptions, 'action'> & { action: typeof peerMenuActions[number] };
 const text = { type: 'string', optional: false, nullable: false } as const;
 const flag = { type: 'boolean', optional: false, nullable: false } as const;
 export const noteMenuProperties = {
