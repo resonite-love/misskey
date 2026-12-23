@@ -6,7 +6,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { Brackets, DataSource, In, IsNull, type QueryRunner, type SelectQueryBuilder } from 'typeorm';
 import { DI } from '@/di-symbols.js';
-import { mirrorPlacementCondition } from '@/misc/note-distribution.js';
+import { includesDefault, mirrorPlacementCondition } from '@/misc/note-distribution.js';
 import { sqlLikeEscape } from '@/misc/sql-like-escape.js';
 import type { Config } from '@/config.js';
 import type { Packed } from '@/misc/json-schema.js';
@@ -55,6 +55,7 @@ import { canonicalGridspaceNoteUri, gridspaceNoteId } from './note-protocol.js';
 import { fillPeerEmojiUrls } from './peer-emoji-url.js';
 import { GridspaceEndpointUnavailable, GridspacePeerAuthorizationError, requestGridspacePeer } from './peer-client.js';
 import { PLACEMENT_NOTE_BATCH_LIMIT, PLACEMENT_NOTE_BATCH_PATH, type PlacementNoteBatchResult, type PlacementNoteTarget } from './placement-note-batch.js';
+import { readVideoChunk, sameVideo, type VideoRequest } from './private-video.js';
 import { PRIVATE_FILE_LIMIT, type PrivateNote, type PrivateWireNote, type PrivateOptions, type PrivatePage, type PrivatePeerRequest } from './private-protocol.js';
 import { TimelineReferenceService } from './timeline/TimelineReferenceService.js';
 import { TIMELINE_AUTHORIZATION_TTL_MS, type TimelineOptions, type TimelinePosition, type TimelineReference } from './timeline/timeline-protocol.js';
@@ -936,6 +937,42 @@ export class GridspacePrivateService {
 		if (page.origin !== this.peer!.peerOrigin || !Array.isArray(page.clipsList) || page.clipsList.length > limit) throw new GridspaceLinkError('PEER_UNAVAILABLE');
 		await this.links.checkPrivateUnchanged(link);
 		return { enabled: true, ...page };
+	}
+
+	public async peerVideo(input: PrivatePeerRequest & Partial<VideoRequest>, limit: (userId: string) => Promise<void>) {
+		const { noteId, fileId, offset, length, channelId } = input;
+		if (!noteId || !fileId || offset == null || length == null || input.mode !== 'show' ||
+			(input.channelActorId && (!channelId || input.accessToken || input.linkId || input.localUserId || input.generation || input.pairId))) {
+			throw new GridspaceLinkError('INVALID_REQUEST');
+		}
+		const grant = await this.authorizeRead(input);
+		if (grant.initiator) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+		await limit(grant.localUserId);
+		const checkGrant = async () => {
+			const current = await this.authorizeRead(input);
+			if (current.initiator || current.localUserId !== grant.localUserId) throw new GridspaceLinkError('AUTHORIZATION_REVOKED');
+		};
+		const attachment = async () => {
+			const [note] = await this.sourceNotes(grant.localUserId, input);
+			if (note?.id !== noteId || !note.fileIds.includes(fileId)) throw new GridspaceLinkError('UNAVAILABLE');
+			if (!channelId) {
+				if (note.channelId || !includesDefault(note)) throw new GridspaceLinkError('UNAVAILABLE');
+			} else if (note.channelId !== channelId) {
+				const placements = await this.notePlacements!.pack([noteId], { id: grant.localUserId });
+				if (!placements.get(noteId)?.some(p => p.origin === this.peer!.origin && p.channelId === channelId && p.state === 'active')) {
+					throw new GridspaceLinkError('UNAVAILABLE');
+				}
+			}
+			const file = await this.db.getRepository(MiDriveFile).findOneBy({ id: fileId });
+			if (!file || file.id !== fileId) throw new GridspaceLinkError('UNAVAILABLE');
+			return file;
+		};
+		const file = await attachment();
+		const chunk = await readVideoChunk(this.storage, file, { offset, length });
+		await checkGrant();
+		if (!sameVideo(file, await attachment())) throw new GridspaceLinkError('UNAVAILABLE');
+		await checkGrant();
+		return chunk;
 	}
 
 	public async peerFile(input: PrivatePeerRequest) {

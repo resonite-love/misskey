@@ -16,6 +16,7 @@ import { GRIDSPACE_NONCE_TTL_MS, GRIDSPACE_PROTOCOL_VERSION, verifyGridspaceRequ
 import type { GridspacePeerConfig } from '@/core/gridspace/peer-protocol.js';
 import { GRIDSPACE_CALLBACK_PATH, GRIDSPACE_CLIENT_PATH, GRIDSPACE_PRIVATE_CLIENT_PATH } from '@/core/gridspace/link-crypto.js';
 import { notificationOptionsSchema, type NotificationPeerRequest } from '@/core/gridspace/notification-protocol.js';
+import { videoProperties, type VideoRequest } from '@/core/gridspace/private-video.js';
 import { privateOptionsSchema, type PrivatePeerRequest } from '@/core/gridspace/private-protocol.js';
 import { noteMenuProperties, peerMenuActions, type NoteMenuPeerRequest } from '@/core/gridspace/note-menu-protocol.js';
 import { placementActorIdSchema } from '@/core/gridspace/conversation-protocol.js';
@@ -429,6 +430,35 @@ export function registerGridspacePeer(fastify: FastifyInstance, config: Gridspac
 		});
 	}
 	if (privateAction) {
+		const videoFields = {
+			...videoProperties, channelActorId: videoProperties.noteId,
+			accessToken: { type: 'string', minLength: 1, maxLength: 512 }, linkId: { type: 'string', format: 'uuid' },
+			localUserId: videoProperties.noteId, generation: { type: 'integer', minimum: 1, maximum: 2147483647 }, pairId: { type: 'string', format: 'uuid' },
+		} as const;
+		fastify.post<{ Body: VideoRequest & GridspacePeerLinkRequest }>('/private/video', {
+			bodyLimit: 4096, config: { rawBody: true }, preHandler: authenticate,
+			schema: { body: { type: 'object', additionalProperties: false, properties: videoFields,
+				required: ['noteId', 'fileId', 'offset', 'length'], oneOf: [
+					{ required: ['accessToken', 'linkId', 'generation', 'localUserId'] }, { required: ['channelActorId', 'channelId'] },
+				] } },
+			preValidation: async (request, reply) => {
+				const b = request.body;
+				if (!b || !Number.isSafeInteger(b.offset) || !Number.isSafeInteger(b.length) ||
+					Object.keys(b).some(key => !Object.hasOwn(videoFields, key)) ||
+					('channelActorId' in b && ['accessToken', 'linkId', 'generation', 'localUserId', 'pairId'].some(key => Object.hasOwn(b, key)))) {
+					return reply.code(400).send({ error: 'INVALID_REQUEST' });
+				}
+			},
+		}, async (request, reply) => {
+			reply.header('Cache-Control', 'private, no-store');
+			try {
+				return await privateAction('video', { ...request.body, mode: 'show' });
+			} catch (error) {
+				const code = error instanceof Error && 'code' in error ? error.code : null;
+				if (code === 'RATE_LIMITED') return reply.code(429).send({ error: code });
+				return reply.code(403).send({ error: code === 'AUTHORIZATION_REVOKED' ? code : 'UNAVAILABLE' });
+			}
+		});
 		fastify.post<{ Body: PlacementNoteBatch }>('/private/placement-notes', {
 			bodyLimit: 32768, config: { rawBody: true }, preHandler: authenticate, schema: { body: placementNoteBatchSchema },
 			preValidation: async (request, reply) => {
